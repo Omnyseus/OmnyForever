@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Omny Forever |cff5fd38d[LootBoss]|r
+## Notes: Reminds you to loot the daily Tarnished Undermine Real after a dungeon boss kill, learns which bosses pay one and shows which of them paid you today. Can collect a log of boss kills and loot ("Collect data", off by default).
+## Author: Omny
+## Version: 0.2.6
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## SavedVariables: LootBossDB
+
+Core\Text.lua
+Core\Log.lua
+Core\Flags.lua
+Core\BossBook.lua
+Core\Reminder.lua
+Core\Fold.lua
+Adapter\Game.lua
+UI\Style.lua
+UI\BossList.lua
+UI\Hint.lua
+UI\Alert.lua
+UI\Tab.lua
+Main.lua

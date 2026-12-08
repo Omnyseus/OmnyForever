@@ -1,0 +1,11 @@
+-- Run from the Module folder:  luajit tests/run.lua  (or test.ps1 at the repo root for everything)
+package.path = "./tests/?.lua;" .. package.path
+local H = require("harness")
+dofile("tests/engine_spec.lua")
+dofile("tests/settings_spec.lua")
+dofile("tests/situations_spec.lua")
+dofile("tests/tooltip_section_spec.lua")
+dofile("tests/conditions_spec.lua")
+dofile("tests/zonelist_spec.lua")
+dofile("tests/editor_spec.lua")
+H.finish()

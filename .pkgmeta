@@ -1,0 +1,29 @@
+# BigWigsMods/packager: one ZIP holding the Core and every Module as its own
+# AddOn folder. The repo is copied into OmnyForever/, then the Core moves up
+# into it and the Modules move out next to it. Keep package.ps1 in step.
+package-as: OmnyForever
+
+move-folders:
+  OmnyForever/OmnyForever: OmnyForever
+  OmnyForever/OmnyForever_Arcade: OmnyForever_Arcade
+  OmnyForever/OmnyForever_BetaCarrot: OmnyForever_BetaCarrot
+  OmnyForever/OmnyForever_LootBoss: OmnyForever_LootBoss
+  OmnyForever/OmnyForever_NeedyGreedy: OmnyForever_NeedyGreedy
+  OmnyForever/OmnyForever_UwUnravelator: OmnyForever_UwUnravelator
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+# Dot files and folders (.github, .scratch, .gitattributes) are left out by the
+# packager itself. Patterns are anchored at the repo root; * also crosses "/".
+ignore:
+  - tests
+  - docs
+  - "*/tests"
+  - "*/docs"
+  - README.md
+  - CLAUDE.md
+  - "*/README.md"
+  - "*GLOSSARY*.md"
+  - "*.ps1"

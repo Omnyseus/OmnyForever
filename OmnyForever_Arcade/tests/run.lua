@@ -1,0 +1,10 @@
+-- Run from the Module folder:  luajit tests/run.lua  (or test.ps1 at the repo root for everything)
+package.path = "./tests/?.lua;" .. package.path
+local H = require("harness")
+dofile("tests/rules_spec.lua")
+dofile("tests/bot_spec.lua")
+dofile("tests/protocol_spec.lua")
+dofile("tests/session_spec.lua")
+dofile("tests/stats_lobby_spec.lua")
+dofile("tests/narrate_spec.lua")
+H.finish()

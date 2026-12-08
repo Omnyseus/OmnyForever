@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: Omny Forever |cffff8a2a[BetaCarrot]|r
+## Notes: Equips the right gear for the Situation you are in (Carrot on a Stick while Mounted, fishing and gathering gear, ...).
+## Author: Omny
+## Version: 2.4.0
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## SavedVariablesPerCharacter: BetaCarrotDB
+
+Core\Slots.lua
+Core\Conditions.lua
+Core\ZoneList.lua
+Core\Situations.lua
+Core\Engine.lua
+Core\Settings.lua
+Core\TooltipSection.lua
+Core\Editor.lua
+Adapter\WoW.lua
+UI\Style.lua
+UI\PendingNotice.lua
+UI\Conditions.lua
+UI\ZonePicker.lua
+UI\Tab.lua
+UI\Tooltip.lua
+Main.lua

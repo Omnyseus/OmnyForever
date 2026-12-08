@@ -1,0 +1,28 @@
+## Interface: 16001
+## Title: Omny Forever |cffb98cf5[Arcade]|r |cff808080(experimental)|r
+## Notes: Experimental. Class Duel: a 1v1 card duel against other players with Omny Arcade, or Practice vs Bot (/oa).
+## Author: Omny
+## Version: 0.1.2
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## SavedVariables: OmnyArcadeDB
+
+Core\Rules.lua
+Core\Bot.lua
+Core\Hash.lua
+Core\Protocol.lua
+Core\Session.lua
+Core\Practice.lua
+Core\Stats.lua
+Core\Lobby.lua
+Core\Narrate.lua
+Adapter\Comm.lua
+Adapter\Game.lua
+UI\Style.lua
+UI\Card.lua
+UI\Duel.lua
+UI\Popup.lua
+UI\Tab.lua
+Main.lua

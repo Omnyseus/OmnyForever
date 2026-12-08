@@ -1,0 +1,22 @@
+## Interface: 16001
+## Title: Omny Forever |cff8cd3f5[Core]|r
+## Notes: Home of the Omny Forever AddOns: the Hub (/omny), the Minimap Button and the shared look of its Modules.
+## Author: Omny
+## Version: 0.3.1
+## X-Curse-Project-ID: 1860092
+## X-License: MIT
+## X-Website: https://github.com/Omnyseus/OmnyForever
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## SavedVariables: OmnyForeverDB
+
+Core.lua
+Logic\Status.lua
+Logic\Position.lua
+Adapter\AddOns.lua
+UI\Style.lua
+UI\Hub.lua
+UI\Overview.lua
+UI\Minimap.lua
+Main.lua

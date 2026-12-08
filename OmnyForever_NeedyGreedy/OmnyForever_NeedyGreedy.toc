@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Omny Forever |cffffd24a[NeedyGreedy]|r
+## Notes: Shows who picked what (Need, Greed, Pass) for each Drop your group rolls on.
+## Author: Omny
+## Version: 0.1.2
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## SavedVariables: NeedyGreedyDB
+
+Core\Drop.lua
+Core\BoardTiming.lua
+Core\History.lua
+Core\Stats.lua
+Core\Pins.lua
+Adapter\LootHistory.lua
+Adapter\Game.lua
+UI\Style.lua
+UI\Card.lua
+UI\Board.lua
+UI\StatsView.lua
+UI\Tab.lua
+Main.lua

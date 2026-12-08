@@ -1,0 +1,48 @@
+# Tests, then packages the Core and the Modules into one ZIP (.pkgmeta).
+# A v* tag uploads the ZIP to CurseForge and attaches it to a GitHub release;
+# a manual run (workflow_dispatch) only builds the ZIP as a workflow artifact.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Tests
+        shell: pwsh
+        run: ./test.ps1 -LuaJIT (Get-Command luajit).Source
+
+      - name: Package and upload
+        if: github.event_name == 'push'
+        uses: BigWigsMods/packager@v2
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_KEY }}
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package only (dry run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -d
+
+      - name: Keep the dry-run ZIP
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmnyForever-dry-run
+          path: .release/*.zip
