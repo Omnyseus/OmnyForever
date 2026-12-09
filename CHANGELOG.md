@@ -1,5 +1,12 @@
 # Omny Forever
 
+## v0.9.0-beta2
+
+Two new Modules. Both are new and little tested in game: please report what counts wrong.
+
+- **LockedOut 0.3.0** (new, `/lo`): counts the new instances a character entered this hour against the Limit of 5. The Minimap Button tooltip shows the count and when the next Free Slot comes, a chat line warns at 4/5 and 5/5, and its tab lists the Entries and your other characters, with Remove and Add Entry to correct the count. The game hides which copy of an instance you are in, so LockedOut goes by the dungeon, the reset message and the time away; where in doubt it counts.
+- **GoldDigger 0.5.1** (new, `/gd`): a Session you start, pause and stop by hand, with a small window for its running time, Haul and Rate per hour. The Haul is the looted money plus every looted item at its auction house price (with Auctionator, for items that can be traded) or its vendor price. Stopped Sessions are saved and listed in its tab. The Ledger records each character's gold per day and shows the account's total and its change over today, 7 and 30 days.
+
 ## v0.9.0-beta1
 
 First public release, as a beta.

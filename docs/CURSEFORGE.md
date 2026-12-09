@@ -1,13 +1,13 @@
 # CurseForge project page
 
 **Name:** Omny Forever
-**Summary (one line):** A suite of small AddOns for WoW Forever in one Hub: gear per Situation, roll overview, daily Real reminder, crafting costs and a card duel.
+**Summary (one line):** A suite of small AddOns for WoW Forever in one Hub: gear per Situation, roll overview, daily Real reminder, crafting costs, an instance limit counter, a gold farming tracker and a card duel.
 **Category:** Bags & Inventory / Miscellaneous. **License:** MIT. **Game version:** WoW Forever.
-**Relations:** AtlasLootClassic and Auctionator as *optional dependency* (only UwUnravelator needs them).
+**Relations:** AtlasLootClassic and Auctionator as *optional dependency* (UwUnravelator needs both; GoldDigger uses Auctionator's prices when it is there).
 
 ## Description
 
-**Omny Forever** is one Core and five Modules for WoW Forever. Everything lives in one window, the **Hub**: type `/omny` or click the Minimap Button. Each Module is its own AddOn folder, so you can switch off what you do not need.
+**Omny Forever** is one Core and seven Modules for WoW Forever. Everything lives in one window, the **Hub**: type `/omny` or click the Minimap Button. Each Module is its own AddOn folder, so you can switch off what you do not need.
 
 ### BetaCarrot (`/carrot`)
 Equips the right gear for the Situation you are in. Carrot on a Stick while Mounted, fishing gear while a pole is in your hand, gathering gear when you mouse over ore, herbs or a skinnable corpse, and sets for Battlegrounds, Raids and Dungeons. Every Situation is built from Conditions you can edit, and you can add your own.
@@ -20,6 +20,12 @@ Reminds you to loot the daily Tarnished Undermine Real after a dungeon boss kill
 
 ### UwUnravelator (`/uwu`)
 Unravels a Crafted Item into its Reagents and shows what they cost at the auction house. Needs AtlasLootClassic and Auctionator; without them this Module simply does not load.
+
+### LockedOut (`/lo`)
+Counts the new instances you entered this hour against the Limit of 5, so you know before the game refuses you at the portal. The Minimap Button tooltip shows "Instances 3/5, next free in 12:34", a chat line warns at 4/5 and 5/5, and its tab lists every Entry, your other characters and lets you correct the count by hand.
+
+### GoldDigger (`/gd`)
+Measures what farming earns. Start a Session and a small window shows its running time, its Haul (looted money plus looted items at their auction house price if Auctionator knows one, else at their vendor price) and its Rate per hour. Stopped Sessions are saved to compare farm spots. Its Ledger records each character's gold per day and shows the account's total and its change over today, 7 and 30 days.
 
 ### Arcade (`/oa`), experimental
 Class Duel: a 1v1 card duel against another player who has Arcade, or Practice vs Bot. Early version, expect rough edges.
