@@ -204,3 +204,13 @@ H.test("an item valued later joins what was already valued of it", function()
   H.eq(Session.Value(s, 14047, { vendor = 400 }), true, "also while the Session is paused: the item was looted while it ran")
   H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 6, value = 2400, source = "vendor" } })
 end)
+
+H.test("the same item looted at the auction price and at the vendor price is held once per price source", function()
+  local s = Session.Start(1000, { character = "Omny Bonk" })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 3 }, { vendor = 400, auction = 1500, bind = 0 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400, bind = 0 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 1 }, { vendor = 400, auction = 1600, bind = 0 })
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 4, value = 6100, source = "auction" },
+    { id = 14047, link = "[Runecloth]", count = 2, value = 800, source = "vendor" } })
+  H.eq(Session.Haul(s), 6900)
+end)

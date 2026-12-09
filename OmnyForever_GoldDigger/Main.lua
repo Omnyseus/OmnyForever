@@ -1,4 +1,5 @@
--- GoldDigger: wiring. GoldDiggerDB, the loot events (money and items), the
+-- GoldDigger: wiring. GoldDiggerDB, the loot events (money and items, each
+-- item with its Item Value from the vendor and the auction house price), the
 -- Session and its window, the Ledger, /gd.
 local _, ns = ...
 
@@ -144,14 +145,29 @@ end
 -- client did not know the item when it was looted: { [id] = true }.
 local waiting = {}
 
+-- The prices of item `id` for Core/ItemValue.lua: what the client knows of it
+-- (Game.ItemPrices: nil and why while it cannot say yet) plus its auction
+-- house price, when Auctionator has one (third result: why it has none).
+local function itemPrices(id)
+  local prices, noPrice = ns.Game.ItemPrices(id)
+  local noAuction
+  if prices then prices.auction, noAuction = ns.Auction.Price(id) end
+  return prices, noPrice, noAuction
+end
+
 -- Values what the Sessions hold of item `id` without a value, if the client
 -- knows the item by now (asking makes it load it). An item the client never
 -- comes to know keeps waiting, at 0, and is asked for again at every load.
 local function valueWaiting(id)
   if not (sessions and waiting[id]) then return end
-  local prices = ns.Game.ItemPrices(id)
+  local prices, noPrice, noAuction = itemPrices(id)
   if not prices then return end
   waiting[id] = nil
+  -- /gd debug shows the prices of the last item also when it was valued late.
+  if lastItem and lastItem.id == id and not lastItem.prices then
+    lastItem.prices, lastItem.noPrice, lastItem.noAuction = prices, noPrice, noAuction
+    lastItem.value, lastItem.source = ns.ItemValue.Of(prices, lastItem.count)
+  end
   if sessions:Value(id, prices) then refresh() end
 end
 
@@ -159,18 +175,19 @@ end
 -- enemies, chests, herbs, ore, skinning), in a running Session; not what the
 -- client calls pushed (quest rewards, bought items) or created (crafted).
 -- Returns what was read and done, for /gd debug: { kind, link, id, count,
--- value, source, noPrice (why the client gave no vendor price), counted,
--- why (it was not counted) }; nil when the message is no item of the
--- player's own.
+-- value, source, prices (as valued: vendor, auction, bind), noPrice (why
+-- the client gave no vendor price), noAuction (why there is no auction
+-- price), counted, why (it was not counted) }; nil when the message is no
+-- item of the player's own.
 local function lootItem(message)
   local read = ns.Game.LootedItem(message)
   if not read then return nil end
-  local prices, noPrice
+  local prices
   if read.id then
-    prices, noPrice = ns.Game.ItemPrices(read.id)
+    prices, read.noPrice, read.noAuction = itemPrices(read.id)
     if prices then read.value, read.source = ns.ItemValue.Of(prices, read.count) end
   end
-  read.noPrice = noPrice
+  read.prices = prices
   local s = App.Session()
   if read.kind ~= "loot" then read.why = "no loot (" .. tostring(read.kind) .. ")"
   elseif not read.id then read.why = "no item ID in the message"
@@ -268,6 +285,22 @@ local function lastItemLine()
       or ("not counted: " .. lastItem.why))
 end
 
+-- The prices the last item message was valued from: the item's bind type
+-- (how "can be traded" is read), its vendor and auction price for one, and
+-- the price source chosen.
+local BIND = { [0] = "none", "when picked up", "when equipped", "when used", "quest" }
+local function lastPricesLine()
+  if not lastItem then return "no item yet" end
+  local p = lastItem.prices
+  if not p then return "not read (" .. tostring(lastItem.noPrice or "no item ID") .. ")" end
+  return string.format("bind type %s, %s, vendor %s, auction %s, price source %s",
+    p.bind and string.format("%s (%s)", tostring(p.bind), BIND[p.bind] or "unknown") or "not given",
+    p.bind == nil and "taken as tradable" or ns.ItemValue.CanTrade(p.bind) and "can be traded" or "cannot be traded",
+    p.vendor and ns.Format.Money(p.vendor) or ("none (" .. tostring(lastItem.noPrice) .. ")"),
+    p.auction and ns.Format.Money(p.auction) or ("none (" .. tostring(lastItem.noAuction) .. ")"),
+    tostring(lastItem.source))
+end
+
 local function debugDump()
   App.Print("debug")
   print("  character = " .. tostring(character) .. ", zone = " .. tostring(ns.Game.Zone()) .. ", now = " .. ns.Game.Now())
@@ -287,6 +320,8 @@ local function debugDump()
   for i, t in ipairs(ns.Game.LootTexts()) do itemTexts[i] = t.kind .. ": " .. t.text end
   print("  item texts = " .. table.concat(itemTexts, " | "))
   print("  last own item message = " .. lastItemLine())
+  print("  last own item's prices = " .. lastPricesLine())
+  print("  Auctionator.API.v1 = " .. (ns.Auction.Available() and "present" or "MISSING (every item at its vendor price)"))
   local ids = {}
   for id in pairs(waiting) do ids[#ids + 1] = tostring(id) end
   table.sort(ids)

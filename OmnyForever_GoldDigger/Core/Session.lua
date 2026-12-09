@@ -19,7 +19,7 @@ function Session.Start(now, info)
     resumedAt = now, -- start of the current stretch (while running)
     money = 0,
     -- The looted items, one entry per item ID and price source, in the order
-    -- first looted: { id, link, count, value (copper), source ("vendor") }.
+    -- first looted: { id, link, count, value (copper), source ("vendor" or "auction") }.
     -- An entry without value and source waits for the item's prices.
     items = {},
   }

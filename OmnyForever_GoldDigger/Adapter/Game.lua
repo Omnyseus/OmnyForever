@@ -1,6 +1,7 @@
 -- GoldDigger: everything it needs from the client: the clock and the
 -- calendar day, the player's character, zone and gold, the loot events
--- with the money and the items in them, and an item's prices. Every call
+-- with the money and the items in them, and an item's vendor price and bind
+-- type (its auction house price: Adapter/Auctionator.lua). Every call
 -- is guarded: a function may be missing on WoW Forever, an event may not
 -- exist (registering it would error) and a value may be secret
 -- (issecretvalue).
@@ -179,9 +180,11 @@ function Game.LootedItem(message)
   if m then return ns.LootText.Read(m, Game.LootTexts()) end
 end
 
--- The prices of item `id` for Core/ItemValue.lua: { vendor = what a vendor
--- pays for one, in copper }; {} when the client has no way to say or gives
--- no price ("missing", "no number"): the item is worth 0 for good. nil when
+-- What the client knows of item `id` for Core/ItemValue.lua: { vendor = what
+-- a vendor pays for one, in copper, bind = its bind type (0 none, 1 when
+-- picked up, 2 when equipped, 3 when used, 4 quest; nil when the client
+-- does not say) }; without `vendor` when the client has no way to say or
+-- gives no price ("missing", "no number"): no vendor price for good. nil when
 -- it may say later: it does not know the item yet (asking makes it load;
 -- ITEM_INFO_EVENT says when), the call failed or the price is secret ("not
 -- loaded", "error", "secret"). Second result: that reason.
@@ -190,9 +193,10 @@ function Game.ItemPrices(id)
   if type(info) ~= "function" then return {}, "missing" end
   local results = { pcall(info, id) }
   if not results[1] then return nil, "error" end
-  local name, vendor = results[2], results[12] -- GetItemInfo's 1st and 11th result
+  local name, vendor, bind = results[2], results[12], results[15] -- GetItemInfo's 1st, 11th and 14th result
   if not Game.IsSecret(name) and name == nil then return nil, "not loaded" end
   if Game.IsSecret(vendor) then return nil, "secret" end
-  if type(vendor) ~= "number" then return {}, "no number" end
-  return { vendor = vendor }
+  if Game.IsSecret(bind) or type(bind) ~= "number" then bind = nil end
+  if type(vendor) ~= "number" then return { bind = bind }, "no number" end
+  return { vendor = vendor, bind = bind }
 end

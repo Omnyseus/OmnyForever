@@ -1,5 +1,6 @@
 -- Smoke test: loads the Core and GoldDigger in TOC order against a stubbed
--- WoW API with fake loot messages and item info and drives /gd, a Session
+-- WoW API with fake loot messages, item info and (for a part) a fake
+-- Auctionator API and drives /gd, a Session
 -- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
 -- stop), the Session window, the Module Tab, the Ledger (two characters over
 -- several days) and /gd debug. Catches wiring
@@ -40,22 +41,24 @@ _G.GOLD_AMOUNT, _G.SILVER_AMOUNT, _G.COPPER_AMOUNT = "%d Gold", "%d Silber", "%d
 _G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE = "Ihr erhaltet Beute: %s.", "Ihr erhaltet Beute: %sx%d."
 _G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "Ihr bekommt den Gegenstand: %s.", "Ihr bekommt den Gegenstand: %sx%d."
 _G.LOOT_ITEM_CREATED_SELF, _G.LOOT_ITEM_CREATED_SELF_MULTIPLE = "Ihr stellt her: %s.", "Ihr stellt her: %sx%d."
--- The items the client knows (its item cache): name, quality and what a
--- vendor pays for one. An item not in it yet is unknown until it loaded.
+-- The items the client knows (its item cache): name, quality, what a
+-- vendor pays for one and its bind type (none when left out). An item not
+-- in it yet is unknown until it loaded.
 local ITEMS = {
   [14047] = { name = "Runenstoff", quality = 1, sellPrice = 400 },
   [7074] = { name = "Angeschlagene Klaue", quality = 0, sellPrice = 7 }, -- grey
-  [11078] = { name = "Reliktkastenschlüssel", quality = 1, sellPrice = 0 }, -- a quest item: no vendor price
+  [11078] = { name = "Reliktkastenschlüssel", quality = 1, sellPrice = 0, bind = 4 }, -- a quest item: no vendor price
 }
 local function itemLink(id, name)
   return "|cffffffff|Hitem:" .. id .. "::::::::60:::::::|h[" .. (name or ITEMS[id].name) .. "]|h|r"
 end
--- GetItemInfo with the real order of results (the 11th is the sell price).
+-- GetItemInfo with the real order of results (the 11th is the sell price,
+-- the 14th the bind type).
 _G.GetItemInfo = function(item)
   local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
   local i = ITEMS[id]
   if not i then return nil end
-  return i.name, itemLink(id), i.quality, 55, 50, "Handwerkswaren", "Stoff", 20, "", 132903, i.sellPrice, 7, 5, 0
+  return i.name, itemLink(id), i.quality, 55, 50, "Handwerkswaren", "Stoff", 20, "", 132903, i.sellPrice, 7, 5, i.bind or 0
 end
 
 -- Events this client knows; registering any other one errors, as in WoW.
@@ -419,6 +422,89 @@ check(has(visibleTexts(hub), "1 saved Session") and hubButton("Start Session") ~
 gd("start")
 GoldDiggerSessionWindow.stop:Click()
 check(#GoldDiggerDB.saved == 2 and current() == nil and not windowShown(), "the window's Stop button stops and saves too")
+
+-- Auctionator (Auctionator\Source\API1, the real signature: callerID first,
+-- errors like the original; no price before its database is there). Until
+-- here there was none: every item at its vendor price.
+lootItem(14047) -- no Session: read and valued, not counted
+check(has(gd("debug"), "Auctionator.API.v1 = MISSING") and has(chat, "auction none (no Auctionator), price source vendor"),
+  "without Auctionator /gd debug says so, and the last item was valued at its vendor price")
+local AH = { [14047] = 1500, [7074] = 3, [11078] = 5000, [16802] = 90000, [8170] = 2200, [12803] = 40000 }
+local ahReady, callers = true, {}
+_G.Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(callerID, itemID)
+  if type(callerID) ~= "string" then error("Auctionator.API: callerID must be a string") end
+  if type(itemID) ~= "number" then error("Usage Auctionator.API.v1.GetAuctionPriceByItemID(string, number)") end
+  callers[callerID] = true
+  if not ahReady then return nil end
+  return AH[itemID]
+end } } }
+ITEMS[16802] = { name = "Arkanistengurt", quality = 4, sellPrice = 2500, bind = 1 } -- bound when picked up
+ITEMS[8170] = { name = "Unverwüstliches Leder", quality = 1, sellPrice = 500 }
+gd("start")
+s = current()
+lootItem(14047, 2)
+check(#s.items == 1 and s.items[1].value == 3000 and s.items[1].source == "auction",
+  "with Auctionator an item that can be traded is valued at its auction price when that is higher (price source \"auction\")")
+check(next(callers) == "GoldDigger" and next(callers, "GoldDigger") == nil, "Auctionator is called with callerID \"GoldDigger\"")
+check(has(gd("debug"), "x2, item 14047, loot, value 30s (auction), counted")
+  and has(chat, "last own item's prices = bind type 0 (none), can be traded, vendor 4s, auction 15s, price source auction")
+  and has(chat, "Auctionator.API.v1 = present"),
+  "/gd debug shows the last item's bind type, vendor price, auction price and the price source chosen")
+lootItem(7074)
+check(held(s, 7074).value == 7 and held(s, 7074).source == "vendor",
+  "an auction price below the vendor price leaves the item at its vendor price")
+lootItem(16802)
+lootItem(11078)
+check(held(s, 16802).value == 2500 and held(s, 16802).source == "vendor" and held(s, 11078).value == 0
+  and held(s, 11078).source == "vendor"
+  and has(gd("debug"), "bind type 4 (quest), cannot be traded, vendor 0c, auction 50s, price source vendor"),
+  "an item bound when picked up and a quest item stay at their vendor price, whatever Auctionator says")
+lootItem(13463)
+check(held(s, 13463).value == 300 and held(s, 13463).source == "vendor"
+  and has(gd("debug"), "auction none (no price), price source vendor"),
+  "an item Auctionator has no price for is valued at its vendor price")
+AH[14047] = 2000
+lootItem(14047, 1)
+check(#s.items == 5 and held(s, 14047).count == 3 and held(s, 14047).value == 5000,
+  "an Item Value is fixed when looted: a later auction price counts for what is looted then")
+-- An item the client does not know yet gets its auction price when it is valued.
+lootItem(12803, 2, "Lebende Essenz")
+check(held(s, 12803).value == nil, "an item the client does not know yet waits, with Auctionator too")
+itemLoaded(12803, { name = "Lebende Essenz", quality = 2, sellPrice = 1000 })
+check(held(s, 12803).value == 80000 and held(s, 12803).source == "auction"
+  and has(gd("debug"), "value 8g (auction), counted") and has(chat, "vendor 10s, auction 4g, price source auction"),
+  "and is valued at its auction price once it is known; /gd debug shows its prices then")
+-- Auctionator's price is secret, its API errors, its database is not there yet.
+AH[8170] = SECRET
+lootItem(8170)
+check(held(s, 8170).value == 500 and has(gd("debug"), "auction none (secret), price source vendor"),
+  "a secret auction price is no price, without an error")
+AH[8170] = nil
+-- A client that hides or does not give the bind type: taken as tradable.
+ITEMS[7074].bind = SECRET
+AH[7074] = 30
+lootItem(7074)
+ITEMS[7074].bind, AH[7074] = nil, 3
+local auctionClaw
+for _, e in ipairs(s.items) do if e.id == 7074 and e.source == "auction" then auctionClaw = e end end
+check(auctionClaw and auctionClaw.value == 30
+  and has(gd("debug"), "bind type not given, taken as tradable, vendor 7c, auction 30c, price source auction"),
+  "a secret bind type is taken as tradable, without an error; /gd debug says so")
+Auctionator.API.v1.GetAuctionPriceByItemID = function() error("Auctionator broke") end
+lootItem(8170)
+check(held(s, 8170).value == 1000 and has(gd("debug"), "auction none (error), price source vendor"),
+  "an Auctionator call that errors is no price, without an error")
+Auctionator.API.v1 = nil
+lootItem(14047, 1)
+local vendorCloth
+for _, e in ipairs(s.items) do if e.id == 14047 and e.source == "vendor" then vendorCloth = e end end
+check(vendorCloth and vendorCloth.value == 400 and held(s, 14047).value == 5000,
+  "the same item at its vendor price is held beside the one at its auction price")
+tick(1)
+check(has(windowTexts(), "8|cffffd100g|r 92|cffc7c7cfs|r 37|cffeda55fc|r"), "the window's Haul counts both")
+_G.Auctionator = nil
+gd("stop")
+check(#GoldDiggerDB.saved == 3 and #GoldDiggerDB.saved[3].items == 9, "the Session is saved with its items at both price sources")
 
 -- The Ledger: each character's gold per day, in the tab's right column.
 -- The Ledger column's texts in the open tab, top to bottom, without colours.
