@@ -1,5 +1,5 @@
 -- GoldDigger: wiring. GoldDiggerDB, the loot events, the Session and its
--- window, /gd.
+-- window, the Ledger, /gd.
 local _, ns = ...
 
 local App = {}
@@ -76,6 +76,49 @@ function App.Stop()
   refresh()
 end
 
+-- Ledger ------------------------------------------------------------------------
+
+-- Set at login (open, below): the Ledger kept in GoldDiggerDB.ledger.
+local ledger
+local SETTLE = 3 -- seconds after entering the world until the gold is read once more
+
+-- Today as the Ledger's day number, nil when the client gives no date.
+local function today()
+  local year, month, day = ns.Game.Today()
+  return year and ns.Ledger.Day(year, month, day)
+end
+
+-- What the client says now: the character's name, the day and its gold
+-- (`copper`; nil and `why` when it cannot be read).
+local function readGold()
+  local copper, why = ns.Game.Gold()
+  return { name = ns.Game.Character(), day = today(), copper = copper, why = why }
+end
+
+-- Notes the character's gold of today in the Ledger. Nothing is stored when
+-- the gold is secret or the client names no character or no date. `unsure`:
+-- right after entering the world the client may not know the gold yet and
+-- say 0; such a 0 is not believed (the read after SETTLE is).
+local function recordGold(unsure)
+  if not ledger then return end
+  local g = readGold()
+  if not (g.name and g.day and g.copper) or (unsure and g.copper == 0) then return end
+  if ledger:Record(g.name, g.day, g.copper) then ns.Tab.Refresh() end
+end
+
+-- What the tab's Ledger shows: { total, characters (Ledger:Characters) };
+-- nil before login.
+function App.Ledger()
+  return ledger and { total = ledger:Total(), characters = ledger:Characters() }
+end
+
+-- The account's change over the last `days` days (1 = today); nil before
+-- login and when the client gives no date.
+function App.Change(days)
+  local day = ledger and today()
+  return day and ledger:Change(day, days)
+end
+
 -- Events ------------------------------------------------------------------------
 
 -- What arrived since load, for /gd debug: per event its count, its last
@@ -95,12 +138,13 @@ local function note(event, ...)
   seen[event] = s
 end
 
--- Per account: the Sessions (Core/Sessions.lua) and the window's position
--- (UI/SessionWindow.lua). Opened once, at the first event of a load.
+-- Per account: the Sessions (Core/Sessions.lua), the Ledger (Core/Ledger.lua)
+-- and the window's position (UI/SessionWindow.lua). Opened once, at the first event of a load.
 local function open()
   if sessions then return end
   if type(GoldDiggerDB) ~= "table" then GoldDiggerDB = {} end
   sessions = ns.Sessions.Open(GoldDiggerDB)
+  ledger = ns.Ledger.Open(GoldDiggerDB)
   character = ns.Game.Character() or "?"
 end
 
@@ -124,8 +168,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
       open()
       local _, isReloadingUi = ...
       sessions:Return(character, isReloadingUi ~= true)
-      refresh()
     end
+    -- At login, and again after every loading screen.
+    recordGold(true)
+    ns.Game.After(SETTLE, function() recordGold() end)
+    refresh()
     return
   end
   if event == "PLAYER_LOGOUT" then
@@ -140,6 +187,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
     local counted = copper ~= nil and sessions ~= nil and sessions:AddMoney(character, copper)
     lastMoney = { copper = copper, counted = counted }
     if counted then refresh() end
+  elseif event == ns.Game.GOLD_EVENT then
+    recordGold()
   end
 end)
 
@@ -174,6 +223,14 @@ local function debugDump()
     print("  Session = none")
   end
   print("  saved Sessions = " .. #App.Saved())
+  if ledger then
+    local g = readGold()
+    print(string.format("  Ledger: gold = %s, character = %s, day = %s", g.copper and (g.copper .. " copper")
+      or ("NOT READ (" .. tostring(g.why) .. ")"), tostring(g.name), tostring(g.day)))
+    local recorded = g.name and ledger:Gold(g.name)
+    print(string.format("  Ledger: recorded for the character = %s, total = %s, characters = %d",
+      recorded and (recorded .. " copper") or "nothing", ns.Format.Money(ledger:Total()), #ledger:Characters()))
+  end
 end
 
 -- Slash command -----------------------------------------------------------------
@@ -185,5 +242,5 @@ SlashCmdList.GOLDDIGGER = function(msg)
   local cmd = (msg or ""):lower():match("^%s*(%S*)")
   if cmd == "" then OmnyForever.OpenHub("GoldDigger")
   elseif COMMANDS[cmd] then COMMANDS[cmd]()
-  else App.Print("/gd - open the GoldDigger tab, /gd start | pause | resume | stop - the Session, /gd debug - loot event checks") end
+  else App.Print("/gd - open the GoldDigger tab, /gd start | pause | resume | stop - the Session, /gd debug - loot event and Ledger checks") end
 end

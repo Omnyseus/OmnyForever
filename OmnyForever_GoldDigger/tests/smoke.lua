@@ -1,7 +1,8 @@
 -- Smoke test: loads the Core and GoldDigger in TOC order against a stubbed
 -- WoW API with fake loot messages and drives /gd, a Session (start, looted
 -- money, pause, resume, a /reload, a logout and login, a second character,
--- stop), the Session window, the Module Tab and /gd debug. Catches wiring
+-- stop), the Session window, the Module Tab, the Ledger (two characters over
+-- several days) and /gd debug. Catches wiring
 -- errors the pure tests cannot see.
 -- Run from the Module folder: luajit tests/smoke.lua
 
@@ -12,15 +13,25 @@ local chat = {}
 local wallClock = 1765270800
 _G.time = function() return wallClock end
 _G.GetTime = function() return 5 end
-_G.date = os.date
+_G.date = function(format, t) return os.date(format, t or wallClock) end -- the calendar follows the test's clock
 -- The player's character (WoW Forever: first name and surname, no realm) and zone.
 local characterName, zoneText = "Omny Bonk", "Felwood"
 _G.UnitName = function() return characterName end
 _G.GetRealZoneText = function() return zoneText end
+-- The gold in each character's bags, in copper.
+local goldOf = { ["Omny Bonk"] = 1000000, ["Hunty Bonk"] = 250000 }
+_G.GetMoney = function() return goldOf[characterName] end
 _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
 _G.print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
 _G.SlashCmdList = {}
-_G.C_Timer = { After = function() end }
+-- Timers do not fire by themselves: runTimers() fires those waiting.
+local timers = {}
+_G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local function runTimers()
+  local due = timers
+  timers = {}
+  for _, fn in ipairs(due) do fn() end
+end
 _G.GameTooltip = { SetOwner = function() end, SetText = function() end, AddLine = function() end,
   Show = function() end, Hide = function() end }
 -- The client's own loot texts (a German client: the message is not English).
@@ -181,6 +192,19 @@ local function windowShown() return GoldDiggerSessionWindow ~= nil and GoldDigge
 local function windowTexts() return visibleTexts(GoldDiggerSessionWindow) end
 local function current(name) return GoldDiggerDB.current[name or characterName] end
 local function loot(message) fireEvent("CHAT_MSG_MONEY", message) end
+-- The character's gold becomes `copper` (a sale, a repair, loot).
+local function setGold(copper)
+  goldOf[characterName] = copper
+  fireEvent("PLAYER_MONEY")
+end
+-- The Ledger's day number of the test's clock, and what the Ledger keeps of a character.
+local function dayNow()
+  local t = os.date("*t", wallClock)
+  local y, m = t.year, t.month
+  if m <= 2 then y, m = y - 1, m + 12 end -- Julian day number, moved to 1970-01-01 = 0
+  return math.floor(365.25 * (y + 4716)) + math.floor(30.6001 * (m + 1)) + t.day - 13 - 1524 - 2440588
+end
+local function kept(name) return GoldDiggerDB.ledger.characters[name] end
 
 io.write("Smoke\n")
 
@@ -310,6 +334,74 @@ gd("start")
 GoldDiggerSessionWindow.stop:Click()
 check(#GoldDiggerDB.saved == 2 and current() == nil and not windowShown(), "the window's Stop button stops and saves too")
 
+-- The Ledger: each character's gold per day, in the tab's right column.
+-- The Ledger column's texts in the open tab, top to bottom, without colours.
+local function ledgerTexts()
+  local panel
+  for _, w in ipairs(widgets) do
+    if rawget(w, "ledger") and isInside(w, hub) then panel = w.ledger end
+  end
+  local texts = visibleTexts(panel)
+  for i, text in ipairs(texts) do texts[i] = text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "") end
+  return table.concat(texts, " | ")
+end
+local firstDay = dayNow()
+check(GoldDiggerDB.ledger.version == 1 and kept("Omny Bonk").first == 1000000
+  and kept("Omny Bonk").days[firstDay] == 1000000 and kept("Hunty Bonk").days[firstDay] == 250000,
+  "each character's gold was recorded for the day at its login (the Ledger is versioned)")
+gd("")
+check(ledgerTexts() == "Ledger | Total | 125g | Today | 0c | 7 days | 0c | 30 days | 0c | Characters"
+  .. " | Omny Bonk | 100g | Hunty Bonk | 25g",
+  "the tab shows the Ledger: the total, no change yet, the characters by gold")
+setGold(940000)
+check(kept("Omny Bonk").days[firstDay] == 940000 and kept("Omny Bonk").first == 1000000
+  and ledgerTexts() == "Ledger | Total | 119g | Today | -6g | 7 days | -6g | 30 days | -6g | Characters"
+  .. " | Omny Bonk | 94g | Hunty Bonk | 25g",
+  "a change of the gold is recorded at once (the last value of the day) and shown as the change")
+goldOf["Omny Bonk"] = SECRET
+fireEvent("PLAYER_MONEY")
+check(kept("Omny Bonk").days[firstDay] == 940000 and has(gd("debug"), "Ledger: gold = NOT READ (secret)"),
+  "secret gold is not stored, without an error; /gd debug says so")
+goldOf["Omny Bonk"] = 940000
+
+-- Two days later the other character logs in and earns.
+goldOf["Hunty Bonk"] = 300000 -- it got mail while away
+relog(2 * 86400, "Hunty Bonk")
+check(dayNow() == firstDay + 2 and kept("Hunty Bonk").days[firstDay + 2] == 300000
+  and kept("Hunty Bonk").days[firstDay] == 250000 and kept("Omny Bonk").days[firstDay + 2] == nil,
+  "two days later the other character's gold is recorded for the new day, its old day kept")
+setGold(450000)
+gd("")
+hub = OmnyForeverHub
+check(ledgerTexts() == "Ledger | Total | 139g | Today | +20g | 7 days | +14g | 30 days | +14g | Characters"
+  .. " | Omny Bonk | 94g | Hunty Bonk | 45g",
+  "today counts against the last value before today, a character not logged in keeps its last gold")
+
+-- Nine days without a login, then the first character again, richer.
+goldOf["Omny Bonk"] = 1500000
+relog(9 * 86400, "Omny Bonk")
+gd("")
+hub = OmnyForeverHub
+check(ledgerTexts() == "Ledger | Total | 195g | Today | +56g | 7 days | +56g | 30 days | +70g | Characters"
+  .. " | Omny Bonk | 150g | Hunty Bonk | 45g",
+  "after days without a login: 7 days count against the last value before them, 30 days from the first values")
+reload()
+gd("")
+hub = OmnyForeverHub
+dump = gd("debug")
+check(has(dump, "Ledger: gold = 1500000 copper, character = Omny Bonk, day = " .. (firstDay + 11))
+  and has(dump, "recorded for the character = 1500000 copper, total = 195g, characters = 2")
+  and ledgerTexts():find("Total | 195g | Today | +56g", 1, true) ~= nil, "the Ledger survives a /reload; /gd debug prints the gold read")
+
+-- A client that does not know the gold yet when the character enters the world says 0.
+goldOf["Cid Bonk"] = 0
+relog(0, "Cid Bonk")
+check(kept("Cid Bonk") == nil, "a 0 right after entering the world is not recorded")
+goldOf["Cid Bonk"] = 70000
+runTimers()
+check(kept("Cid Bonk").first == 70000 and kept("Cid Bonk").days[firstDay + 11] == 70000,
+  "the gold is read once more a moment later and recorded then")
+
 -- A client that gives no name, and broken saved variables.
 leave()
 GoldDiggerDB = "broken"
@@ -318,5 +410,16 @@ enter(false)
 gd("start")
 check(type(GoldDiggerDB) == "table" and GoldDiggerDB.current["?"] and windowShown(),
   "broken saved variables and a client without a character name do not stop the Module")
+setGold(5)
+gd("")
+hub = OmnyForeverHub
+check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("No gold recorded yet.", 1, true) ~= nil,
+  "without a character name no gold is recorded, and the Ledger says it is empty")
+_G.date = function() error("no date") end
+_G.UnitName = function() return "Omny Bonk" end
+setGold(6)
+tick(1)
+check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("Today | - | 7 days | -", 1, true) ~= nil,
+  "a client without a date records nothing and shows no change, without an error")
 
 io.write("\nsmoke passed\n")

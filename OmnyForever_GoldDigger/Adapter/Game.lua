@@ -1,5 +1,6 @@
--- GoldDigger: everything it needs from the client: the clock, the player's
--- character and zone, and the loot events with the money in them. Every call
+-- GoldDigger: everything it needs from the client: the clock and the
+-- calendar day, the player's character, zone and gold, and the loot events
+-- with the money in them. Every call
 -- is guarded: a function may be missing on WoW Forever, an event may not
 -- exist (registering it would error) and a value may be secret
 -- (issecretvalue).
@@ -11,8 +12,11 @@ ns.Game = Game
 -- The event that carries the player's looted money.
 Game.MONEY_EVENT = "CHAT_MSG_MONEY"
 
--- The events the Module listens to. Only MONEY_EVENT is counted this far; the
--- others are watched for /gd debug, to see in game what the client sends for
+-- The event that says the player's gold changed (for the Ledger).
+Game.GOLD_EVENT = "PLAYER_MONEY"
+
+-- The events the Module listens to. MONEY_EVENT is counted and GOLD_EVENT
+-- has the Ledger read the gold; the others are only watched for /gd debug, to see in game what the client sends for
 -- looted items (existence on Forever not certain for all).
 Game.EVENTS = {
   "CHAT_MSG_MONEY", "CHAT_MSG_LOOT", "CHAT_MSG_CURRENCY", "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED",
@@ -59,6 +63,32 @@ function Game.Now()
   local ok, now = pcall(time)
   if ok and not Game.IsSecret(now) and type(now) == "number" then return now end
   return 0
+end
+
+-- The local calendar date as year, month, day (for Ledger.Day); nil when the
+-- client gives none.
+function Game.Today()
+  local ok, t = pcall(date, "*t")
+  if not ok or Game.IsSecret(t) or type(t) ~= "table" then return nil end
+  local function number(v) return not Game.IsSecret(v) and type(v) == "number" end
+  if number(t.year) and number(t.month) and number(t.day) then return t.year, t.month, t.day end
+end
+
+-- Calls fn after `seconds`; never, when the client has no timers.
+function Game.After(seconds, fn)
+  local after = C_Timer and C_Timer.After
+  if type(after) == "function" then pcall(after, seconds, fn) end
+end
+
+-- The copper in the player's bags (not mail, auctions or a bank); nil and
+-- why ("missing", "error", "secret", "no number") when the client gives none.
+function Game.Gold()
+  if type(GetMoney) ~= "function" then return nil, "missing" end
+  local ok, copper = pcall(GetMoney)
+  if not ok then return nil, "error" end
+  if Game.IsSecret(copper) then return nil, "secret" end
+  if type(copper) ~= "number" then return nil, "no number" end
+  return copper
 end
 
 -- The player's character: first name and surname as the game gives them

@@ -18,3 +18,8 @@ end)
 H.test("money is rounded to whole copper", function()
   H.eq({ Format.Money(1999.6), Format.Money(0.4) }, { "20s", "0c" })
 end)
+
+H.test("a change of money is written with its sign", function()
+  H.eq({ Format.Change(10203), Format.Change(-700), Format.Change(0), Format.Change(-0.2) },
+    { "+1g 2s 3c", "-7s", "0c", "0c" })
+end)

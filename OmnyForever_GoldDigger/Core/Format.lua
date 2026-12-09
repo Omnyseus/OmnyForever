@@ -21,3 +21,10 @@ function Format.Money(copper)
   if c % 100 > 0 or #parts == 0 then parts[#parts + 1] = (c % 100) .. "c" end
   return table.concat(parts, " ")
 end
+
+-- A change in copper as "+1g 2s" or "-7s" (rounded to whole copper, "0c" for none).
+function Format.Change(copper)
+  local c = math.floor(math.abs(copper) + 0.5)
+  if c == 0 then return "0c" end
+  return (copper < 0 and "-" or "+") .. Format.Money(c)
+end
