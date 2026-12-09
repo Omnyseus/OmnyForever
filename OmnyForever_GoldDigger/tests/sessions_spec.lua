@@ -184,3 +184,23 @@ H.test("only a saved Session can be deleted, not a character's current one", fun
   local current = sessions:Start("Omny Bonk", "Felwood", 1000)
   H.eq({ sessions:Delete(current), sessions:Delete(nil), sessions:Current("Omny Bonk") == current }, { false, false, true })
 end)
+
+H.test("Sessions kept under a first name alone are carried over to the full name", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  sessions:Start("Omny", "Felwood", 1000)
+  local saved = sessions:Stop("Omny", 1100)
+  local current = sessions:Start("Omny", "Tanaris", 1200)
+  sessions:Start("Hunty Bonk", "Felwood", 1300)
+  sessions:Rename("Omny", "Omny Bonk")
+  H.eq({ sessions:Current("Omny"), sessions:Current("Omny Bonk") == current, current.character, saved.character,
+    sessions:Current("Hunty Bonk").character }, { nil, true, "Omny Bonk", "Omny Bonk", "Hunty Bonk" })
+end)
+
+H.test("carrying over leaves a Session the full name already has", function()
+  local sessions = Sessions.Open({})
+  local old = sessions:Start("Omny", "Felwood", 1000)
+  local new = sessions:Start("Omny Bonk", "Tanaris", 1200)
+  sessions:Rename("Omny", "Omny Bonk")
+  H.eq({ sessions:Current("Omny Bonk") == new, sessions:Current("Omny") == old }, { true, true })
+end)

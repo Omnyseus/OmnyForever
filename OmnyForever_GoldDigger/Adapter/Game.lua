@@ -117,10 +117,18 @@ function Game.Gold()
   return copper
 end
 
--- The player's character: first name and surname as the game gives them
--- (WoW Forever has no realms); nil when the client gives no name.
+-- The player's character: first name and surname (WoW Forever has no realms
+-- and gives the surname as UnitName's second result, seen in game
+-- 2026-12-09); nil when the client gives no name or hides the surname (half
+-- a name would be another character). Second result: the first name alone,
+-- when there is a surname (what versions up to 0.5.0 kept the character under).
 function Game.Character()
-  return callText("UnitName", "player")
+  if type(UnitName) ~= "function" then return nil end
+  local ok, name, surname = pcall(UnitName, "player")
+  if not ok or Game.IsSecret(surname) then return nil end
+  name, surname = text(name), text(surname)
+  if name and surname then return name .. " " .. surname, name end
+  return name
 end
 
 -- The zone the player is in, nil when the game names none.

@@ -52,3 +52,9 @@
 8. **Another player's instance:** join an instance a group member opened: does the game count it (compare at the next refusal)?
 9. **Empty instance:** leave a dungeon for 30+ minutes without a reset and enter again: is it a fresh instance (new instance ID)?
 10. `/reload` inside and a client restart: the count stays.
+
+### 2026-12-09: in-game check (`/lo debug` in Krol'dok Stronghold, a 10-player "party" instance)
+
+- **Creature GUIDs are secret inside the instance** (target and nameplate1: `secret`). The instance ID cannot be read; the fallback rule (same map, no reset seen, left less than 30 minutes ago) is the rule in practice. "waiting for an instance ID" stays true.
+- `GetInstanceInfo` is readable (map 3039, type party), the character is read with its surname, the Entry was counted at entering. The client's wording: reset = "%s has been reset.", refusal = "You have entered too many instances recently.".
+- Still open: the reset message as seen, the count at the refusal, the hour from entering or leaving, per character or account, another player's instance.

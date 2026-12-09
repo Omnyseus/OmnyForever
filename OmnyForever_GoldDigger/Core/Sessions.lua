@@ -142,6 +142,21 @@ function Sessions:Return(character, afterLogout)
   if s then Session.Return(s, false) end
 end
 
+-- The Sessions kept under the name `old` belong to `new` (a character once
+-- kept under its first name alone): the saved ones and the current one, the
+-- latter only when `new` has none.
+function Sessions:Rename(old, new)
+  if old == new then return end
+  for _, s in ipairs(self.db.saved) do
+    if s.character == old then s.character = new end
+  end
+  local s = self.db.current[old]
+  if s and not self.db.current[new] then
+    s.character = new
+    self.db.current[new], self.db.current[old] = s, nil
+  end
+end
+
 -- The stopped Sessions, oldest first.
 function Sessions:Saved()
   return self.db.saved

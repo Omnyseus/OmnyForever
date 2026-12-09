@@ -53,3 +53,9 @@
 9. Enter an instance or take a boat with a running Session: it keeps running.
 10. Another character: no window, its own Session possible.
 11. Stop (window button or `/gd stop`): chat prints time, Haul and Rate, the window disappears, the tab says "1 saved Session" and offers Start again.
+
+### 2026-12-09: in-game check (`/gd debug` in Krol'dok Stronghold)
+
+- Confirmed: `CHAT_MSG_MONEY` ("You loot 3 Silver, 8 Copper" read as 308 copper, counted) and `CHAT_MSG_LOOT` ("You receive loot: [Silk Cloth]x2", read as loot x2) are registered, seen and not secret; the client's texts are the expected ones. Bind type is given (0 for Silk Cloth), Auctionator's API is present, the auction price won over the vendor price (1s 97c against 1s 50c). The Ledger's gold equals `GetMoney`. All watched loot events exist.
+- Found and fixed (0.5.1): `UnitName("player")` gives the surname as its second result, so the character was kept as "Omny", not "Omny Bonk". `Game.Character` now joins both; Sessions and Ledger kept under the first name alone are carried over at load (`Sessions:Rename`, `Ledger:Rename`).
+- Still open: group share, pause, reload and relog with a running Session, the window, the tab.

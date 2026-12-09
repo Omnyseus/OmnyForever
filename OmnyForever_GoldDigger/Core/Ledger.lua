@@ -67,6 +67,26 @@ function Ledger:Record(character, day, copper)
   return true
 end
 
+-- What was recorded under the name `old` belongs to `new` (a character once
+-- recorded under its first name alone): its days are carried over, a day
+-- `new` already has stays as it is.
+function Ledger:Rename(old, new)
+  local from = self.characters[old]
+  if not from or old == new then return end
+  self.characters[old] = nil
+  local to = self.characters[new]
+  if not to then
+    self.characters[new] = from
+    return
+  end
+  local earliest = math.huge
+  for day in pairs(to.days) do earliest = math.min(earliest, day) end
+  for day, copper in pairs(from.days) do
+    if day < earliest then to.first = from.first end
+    if to.days[day] == nil then to.days[day] = copper end
+  end
+end
+
 -- The last recorded day of a character (up to the day `upTo`, when given)
 -- and its gold then; nil when it has none.
 local function latest(c, upTo)

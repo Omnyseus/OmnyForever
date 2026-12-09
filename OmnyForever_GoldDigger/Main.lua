@@ -221,7 +221,13 @@ local function open()
   if type(GoldDiggerDB) ~= "table" then GoldDiggerDB = {} end
   sessions = ns.Sessions.Open(GoldDiggerDB)
   ledger = ns.Ledger.Open(GoldDiggerDB)
-  character = ns.Game.Character() or "?"
+  local name, firstName = ns.Game.Character()
+  character = name or "?"
+  -- Up to 0.5.0 a character was kept under its first name alone.
+  if name and firstName then
+    sessions:Rename(firstName, name)
+    ledger:Rename(firstName, name)
+  end
   -- Items looted before the client knew them: ask again.
   waiting = sessions:Pending()
   for id in pairs(waiting) do valueWaiting(id) end
