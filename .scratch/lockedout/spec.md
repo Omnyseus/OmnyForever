@@ -48,6 +48,13 @@ A new Omny Forever Module, **LockedOut**. It counts each new instance a characte
   - **Remove** marks the Entry as not counting instead of deleting it: it still says which instance the character was in, so walking back into that instance is not counted again. It is dropped from the store once another instance is the newest.
   - **Add Entry** adds an Entry named "Added by hand", entered now (the real time is unknown; the latest possible one frees the slot last). It is refused, with a chat line, when no Free Slot is left. It is no instance the character was seen in: it does not decide whether the next instance is new.
   - The tab reads counts and free times only through the Entry store, so a change of the counting rule changes nothing in the tab.
+- **Tooltip and warnings, decided in ticket 02:**
+  - The tooltip section is two lines, "Instances n/5" and, with at least one counted Entry, "next free in mm:ss"; "Instances ?/5" while the character's name cannot be read. It is read when the tooltip opens and does not tick while it stays open.
+  - A warning is due when the count **rises** to 4/5 ("Instances 4/5: one Free Slot left.") or to 5/5 ("Instances 5/5: the Limit is reached. Next Free Slot in mm:ss."; an Entry counted beyond the Limit says the same with its count, "Instances 6/5: …"). Nothing is remembered for this: a reload, the same instance again or an Entry freeing its slot do not raise the count. A count that falls and is reached again (a slot freed, a new instance entered) is warned of again.
+  - An Entry counted from an instance ID seen inside (not at the loading screen) is warned of the same way.
+  - **Correction.** An Entry counted in doubt at the loading screen (back into an earlier instance after another one, after a reset, after 30 minutes away) is warned of at once. When the instance ID seen inside takes that Entry back, a chat line corrects the warning: "Instances 4/5: this instance was counted already, it is not a new Entry." The Entry found by its ID then becomes the newest stored one, so a reload inside neither counts nor warns again.
+  - **Add Entry warns of nothing**: the player is looking at the count in the tab. Entries added by hand count for the warning of the next instance entered.
+  - Tooltip and warnings read the count and the time only through the Entry store (`Count`, `NextFreeIn`) and `Entries.LIMIT`.
 - UI text in English.
 
 ## Testing Decisions

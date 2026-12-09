@@ -6,11 +6,19 @@
 -- time passing until the slots are free again, a client restart, /lo,
 -- /lo debug and logging out inside. Then the Module Tab in the Hub: the empty
 -- state, the list of Entries with its countdowns, Add Entry, Remove, the
--- other characters. Catches wiring errors the pure tests cannot see.
+-- other characters. Along the way the Minimap Button tooltip section (at 0, 3
+-- and 5 Entries) and the chat warnings at 4/5 and 5/5, once per reached count,
+-- with the correction when a warned Entry is taken back. Catches
+-- wiring errors the pure tests cannot see.
 -- Run from the Module folder: luajit tests/smoke.lua
-local chat = {}
-_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
-_G.print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
+-- `chat` is emptied before a check that reads it, `said` keeps every line.
+local chat, said = {}, {}
+local function say(line)
+  chat[#chat + 1] = line
+  said[#said + 1] = line
+end
+_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) say(m) end }
+_G.print = function(...) say(table.concat({ ... }, " ")) end
 _G.SlashCmdList = {}
 
 -- The clock: 21:00 (UTC, as the stubbed date writes it). The server's clock
@@ -94,7 +102,11 @@ _G.CreateFrame = function(kind, name, parent)
   return w
 end
 _G.UISpecialFrames, _G.tinsert = {}, table.insert
-_G.GameTooltip = { AddLine = function() end }
+local tooltip = {}
+_G.GameTooltip = {
+  SetOwner = function() tooltip = {} end, AddLine = function(_, text) tooltip[#tooltip + 1] = text end,
+  Show = function() end, Hide = function() end,
+}
 _G.C_Timer = { After = function() end }
 _G.C_AddOns = {
   GetNumAddOns = function() return 0 end,
@@ -159,6 +171,18 @@ local function check(cond, msg) if not cond then error(msg, 2) end; io.write("  
 local function chatHas(text)
   for _, l in ipairs(chat) do if l:find(text, 1, true) then return true end end
 end
+-- How many chat lines so far hold `text`.
+local function saidTimes(text)
+  local times = 0
+  for _, l in ipairs(said) do if l:find(text, 1, true) then times = times + 1 end end
+  return times
+end
+local ONE_LEFT, LIMIT_REACHED = "one Free Slot left", "the Limit is reached"
+-- The Minimap Button tooltip as it opens now, its lines joined by " | ".
+local function minimapTooltip()
+  OmnyForeverMinimapButton.scripts.OnEnter(OmnyForeverMinimapButton)
+  return table.concat(tooltip, " | ")
+end
 local function debug()
   chat = {}
   SlashCmdList.LOCKEDOUT("debug")
@@ -204,6 +228,8 @@ local registered = OmnyForever.Modules()
 check(#registered == 1 and registered[1].key == "LockedOut" and registered[1].name == "LockedOut"
   and math.abs(registered[1].accent[1] - 0.949) < 0.001 and type(registered[1].tab) == "function",
   "LockedOut registers with the Core: key, name, its coral red, a Module Tab")
+check(minimapTooltip():find("| LockedOut | Instances 0/5 |   | Click", 1, true),
+  "the Minimap Button tooltip has a LockedOut section; with no Entry it is the count alone")
 check(type(LockedOutDB) == "table" and LockedOutDB.version == 1, "LockedOutDB exists after login, with its format version")
 debug()
 check(chatHas("Instances 0/5") and not chatHas("next free"), "/lo debug in the open world: Instances 0/5")
@@ -281,6 +307,12 @@ check(#entries() == 2, "same map, no reset seen: taken for the same Entry at fir
 guids.mouseover = "Creature-0-4170-329-14388-10440-00006B2F5E"
 fireEvent("UPDATE_MOUSEOVER_UNIT")
 check(#entries() == 3 and entries()[3].entered == clock, "another instance ID makes it a new Entry from the moment of entering")
+check(minimapTooltip():find("| LockedOut | Instances 3/5 | next free in 31:00 |", 1, true),
+  "the tooltip at 3 Entries: the count and the time until the next Free Slot")
+clock = clock + 30
+check(minimapTooltip():find("| Instances 3/5 | next free in 30:30 |", 1, true), "the countdown is current whenever the tooltip opens")
+clock = clock - 30
+check(saidTimes(ONE_LEFT) == 0 and saidTimes(LIMIT_REACHED) == 0, "up to 3 Entries nothing is warned of")
 
 -- Battleground, raid --------------------------------------------------------------------
 
@@ -290,6 +322,10 @@ check(#entries() == 3, "a battleground is no Entry")
 zone(WORLD, 600)
 zone(MC, 60)
 check(#entries() == 4 and entries()[4].name == "Molten Core", "a raid is an Entry")
+check(saidTimes("|cfff25f5cLockedOut|r: Instances 4/5: one Free Slot left.") == 1,
+  "the fourth Entry is warned of in chat through the Core's Printer: one Free Slot left")
+reload()
+check(#entries() == 4 and saidTimes(ONE_LEFT) == 1, "a /reload inside does not warn again")
 zone(WORLD, 60)
 
 -- The alt ---------------------------------------------------------------------------------
@@ -308,6 +344,9 @@ login(true)
 
 zone(BRD, 60)
 check(#entries() == 5, "the fifth Entry")
+check(saidTimes("Instances 5/5: the Limit is reached. Next Free Slot in 14:00.") == 1 and saidTimes(ONE_LEFT) == 1,
+  "the fifth Entry is warned of: the Limit is reached, and when the next Free Slot comes (the alt's Entry warned of nothing)")
+check(minimapTooltip():find("| LockedOut | Instances 5/5 | next free in 14:00 |", 1, true), "the tooltip at 5 Entries")
 zone(WORLD, 60)
 fireEvent("UI_ERROR_MESSAGE", 123, "You have entered too many instances recently.")
 fireEvent("UI_ERROR_MESSAGE", 124, "Cannot reset Stratholme.  There are players still inside the instance.")
@@ -319,6 +358,10 @@ check(chatHas("last refusal message = 'You have entered too many instances recen
   and chatHas(", count 5)"), "/lo debug shows the refusal with its event and the count at that moment")
 check(chatHas("other message = 'Cannot reset Stratholme.") and not chatHas("come online"),
   "/lo debug keeps other messages about instances, and only those")
+zone(BRD, 60)
+zone(WORLD, 60)
+check(#entries() == 5 and saidTimes(LIMIT_REACHED) == 1 and saidTimes(ONE_LEFT) == 1,
+  "walking back into the same instance does not warn again")
 
 -- Time passes, a client restart --------------------------------------------------------------
 
@@ -368,6 +411,7 @@ zone(STRAT, 60)
 debug()
 check(#entries() == 2 and LockedOutDB.characters.Omny == nil and chatHas("Instances ?/5"),
   "with a secret surname nothing is counted (no second character under the first name alone), without an error")
+check(minimapTooltip():find("| LockedOut | Instances ?/5 |   | Click", 1, true), "... and the tooltip says the count is not known")
 
 -- The Module Tab ---------------------------------------------------------------------------
 
@@ -415,6 +459,8 @@ check(visibleStart("Instances 5/5") and #buttons("Remove") == 5, "Add Entry up t
 click(buttons("Add Entry")[1])
 check(visibleStart("Instances 5/5") and #buttons("Remove") == 5 and chatHas("No Entry added: the Limit of 5 is reached."),
   "Add Entry without a Free Slot adds nothing and says so")
+check(saidTimes(LIMIT_REACHED) == 1 and saidTimes(ONE_LEFT) == 1,
+  "Entries added by hand are not warned of: the tab shows the count")
 
 wait(55 * 60)
 check(#buttons("Remove") == 5 and not visibleText("Twink Bonk") and visibleStart("None of your other characters has an Entry"),
@@ -432,5 +478,40 @@ check(visibleText("Instances ?/5") and visibleStart("The client does not give th
   "with a secret surname the tab says nothing is counted, without an error")
 click(buttons("Add Entry")[1])
 check(LockedOutDB.characters.Omny == nil, "... and Add Entry adds nothing")
+
+-- Warnings next to Entries added by hand, and from an instance ID ----------------------------
+
+surname = "Bonk"
+LockedOutDB = nil
+here = WORLD
+login(true)
+SlashCmdList.LOCKEDOUT("")
+for _ = 1, 2 do click(buttons("Add Entry")[1]) end
+zone(STRAT, 60)
+guids.target = "Creature-0-4170-329-20001-10440-00006B2F5A"
+fireEvent("PLAYER_TARGET_CHANGED")
+zone(WORLD, 60)
+zone(BRD, 60)
+check(#entries() == 4 and saidTimes(ONE_LEFT) == 2, "Entries added by hand count for the warning of the next instance")
+
+-- Back into Stratholme: counted in doubt at the loading screen, until its instance ID is seen.
+zone(WORLD, 60)
+zone(STRAT, 60)
+check(#entries() == 5 and saidTimes(LIMIT_REACHED) == 2, "back into an earlier instance: counted and warned of in doubt")
+guids.target = "Creature-0-4170-329-20001-10440-00006B2F5C"
+fireEvent("PLAYER_TARGET_CHANGED")
+check(#entries() == 4 and saidTimes("Instances 4/5: this instance was counted already, it is not a new Entry.") == 1,
+  "its instance ID takes the Entry back, and a chat line corrects the warning")
+reload()
+check(#entries() == 4 and saidTimes(LIMIT_REACHED) == 2 and saidTimes(ONE_LEFT) == 2,
+  "a /reload inside that instance neither counts nor warns again")
+
+zone(WORLD, 60)
+zone(STRAT, 60)
+check(#entries() == 4 and saidTimes(ONE_LEFT) == 2 and saidTimes(LIMIT_REACHED) == 2, "the same instance again: no warning")
+guids.mouseover = "Creature-0-4170-329-20002-10440-00006B2F5B"
+fireEvent("UPDATE_MOUSEOVER_UNIT")
+check(#entries() == 5 and saidTimes("Instances 5/5: the Limit is reached. Next Free Slot in 53:00.") == 1,
+  "an Entry counted from another instance ID is warned of too")
 
 io.write("\nsmoke passed\n")

@@ -333,6 +333,20 @@ H.test("back into an earlier instance after another one: the same Entry by its i
   H.eq(store:List(OMNY, T0 + 1700)[1].left, T0 + 1700)
 end)
 
+H.test("a reload inside an earlier instance the character walked back into is still that Entry", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Identify(OMNY, { mapID = 329, instanceID = "4170-1" })
+  store:Leave(OMNY, T0 + 600)
+  store:Enter(OMNY, BRD, T0 + 700)
+  store:Leave(OMNY, T0 + 1300)
+  store:Enter(OMNY, STRAT, T0 + 1400)
+  store:Identify(OMNY, { mapID = 329, instanceID = "4170-1" })
+  store:Leave(OMNY, T0 + 1500) -- the reload: out and in at once
+  store:Enter(OMNY, STRAT, T0 + 1500)
+  H.eq(store:Count(OMNY, T0 + 1500), 2)
+end)
+
 H.test("the same instance ID seen again changes nothing", function()
   local store = Entries.Open({})
   store:Enter(OMNY, STRAT, T0)

@@ -4,7 +4,7 @@ local H = { passed = 0, failed = 0 }
 
 function H.loadCore()
   local ns = {}
-  for _, f in ipairs({ "Core/Entries.lua", "Core/Messages.lua" }) do
+  for _, f in ipairs({ "Core/Entries.lua", "Core/Messages.lua", "Core/Status.lua" }) do
     local chunk = assert(loadfile(f))
     chunk("OmnyForever_LockedOut", ns)
   end

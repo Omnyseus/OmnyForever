@@ -3,4 +3,5 @@ package.path = "./tests/?.lua;" .. package.path
 local H = require("harness")
 dofile("tests/entries_spec.lua")
 dofile("tests/messages_spec.lua")
+dofile("tests/status_spec.lua")
 H.finish()

@@ -131,7 +131,8 @@ end
 -- (ParseGUID). It corrects what the map and the reset made of this stay: an
 -- instance ID an Entry already has makes the stay that Entry, an unknown one
 -- next to an Entry with another ID makes it a new Entry. Only the first ID
--- of this map seen during a stay is used.
+-- of this map seen during a stay is used. The count can fall here, and only
+-- here apart from Remove: when an Entry made in doubt is taken back.
 function Store:Identify(character, id)
   local stay = self.inside[character]
   if not stay or stay.identified or id.mapID ~= stay.entry.mapID then return end
@@ -144,11 +145,12 @@ function Store:Identify(character, id)
   end
   if not stay.created then stay.entry.left = stay.leftBefore end -- the stay was not in that Entry after all
   if known then
-    if stay.created then
-      for i, entry in ipairs(entries) do
-        if entry == stay.entry then table.remove(entries, i) break end
-      end
+    -- The known Entry becomes the newest stored one: it is the instance the
+    -- character was in last, so a reload inside finds it again.
+    for i = #entries, 1, -1 do
+      if entries[i] == known or (stay.created and entries[i] == stay.entry) then table.remove(entries, i) end
     end
+    entries[#entries + 1] = known
     stay.entry, stay.created = known, false
     known.left = nil
   elseif not stay.entry.instanceID then

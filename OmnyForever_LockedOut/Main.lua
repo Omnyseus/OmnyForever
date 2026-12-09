@@ -7,9 +7,10 @@ ns.App = App
 
 App.Print = OmnyForever.Printer("LockedOut", "f25f5c")
 
--- A Loaded Module of Omny Forever with its Module Tab (UI/Tab.lua).
+-- A Loaded Module of Omny Forever with its Module Tab and its section in
+-- the Minimap Button tooltip (UI/Tab.lua).
 OmnyForever.RegisterModule({
-  key = "LockedOut", name = "LockedOut", accent = ns.Style.COLOR.accent, tab = ns.Tab.Build,
+  key = "LockedOut", name = "LockedOut", accent = ns.Style.COLOR.accent, tab = ns.Tab.Build, tooltip = ns.Tab.Tooltip,
 })
 
 local Entries, Game = ns.Entries, ns.Game
@@ -34,13 +35,30 @@ local function state()
   if App.store and character and now then return App.store, character, now end
 end
 
+-- { "Instances 3/5", "next free in 12:34" } for the player's character, as
+-- it is now (Core/Status.lua).
+function App.StatusLines()
+  local store, character, now = state()
+  if not store then return ns.Status.Lines(nil) end
+  return ns.Status.Lines(store:Count(character, now), store:NextFreeIn(character, now))
+end
+
 -- "Instances 3/5, next free in 12:34" for the player's character.
 function App.StatusText()
-  local store, character, now = state()
-  if not store then return "Instances ?/" .. Entries.LIMIT end
-  local text = string.format("Instances %d/%d", store:Count(character, now), Entries.LIMIT)
-  local nextFree = store:NextFreeIn(character, now)
-  return nextFree and (text .. ", next free in " .. Entries.Duration(nextFree)) or text
+  return table.concat(App.StatusLines(), ", ")
+end
+
+-- Runs `change`, something that may count a new Entry for the character or
+-- take one back, and says in chat what that did to the count: the warning
+-- when it rose to one below the Limit or to the Limit, the correction when a
+-- warned Entry was taken back. Add Entry in the tab does not go through
+-- here: the player sees the count there.
+local function announceCount(store, character, now, change)
+  local before = store:Count(character, now)
+  change()
+  local after = store:Count(character, now)
+  local line = ns.Status.Warning(before, after, store:NextFreeIn(character, now)) or ns.Status.Correction(before, after)
+  if line then App.Print(line) end
 end
 
 -- What the Module Tab shows for the player's character: { now, entries (the
@@ -78,19 +96,19 @@ local function readInstance()
   local store, character, now = state()
   local info = Game.Instance()
   if not store or not info then return end
-  store:Enter(character, info, now)
+  announceCount(store, character, now, function() store:Enter(character, info, now) end)
   ns.Tab.Refresh()
 end
 
 -- Reads unit's GUID while the stay still needs its instance ID.
 local function identify(unit)
-  local store, character = state()
+  local store, character, now = state()
   if not store or not store:NeedsID(character) then return end
   local guid = Game.GUID(unit)
   local id = Entries.ParseGUID(guid)
   if not id then return end
   remember(stayGUIDs, unit .. " " .. guid)
-  store:Identify(character, id)
+  announceCount(store, character, now, function() store:Identify(character, id) end)
   ns.Tab.Refresh()
 end
 

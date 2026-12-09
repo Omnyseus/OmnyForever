@@ -200,3 +200,12 @@ function Tab.Build(p)
     Tab.Refresh()
   end)
 end
+
+-- The Minimap Button tooltip section (OmnyForever.RegisterModule's
+-- `tooltip`): the count and the time until the next Free Slot, read when the
+-- tooltip opens.
+function Tab.Tooltip(tooltip)
+  local lines = ns.App.StatusLines()
+  tooltip:AddLine(lines[1], C.text[1], C.text[2], C.text[3])
+  if lines[2] then tooltip:AddLine(lines[2], C.dim[1], C.dim[2], C.dim[3]) end
+end
