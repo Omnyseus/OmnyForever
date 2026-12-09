@@ -7,6 +7,8 @@ move-folders:
   OmnyForever/OmnyForever: OmnyForever
   OmnyForever/OmnyForever_Arcade: OmnyForever_Arcade
   OmnyForever/OmnyForever_BetaCarrot: OmnyForever_BetaCarrot
+  OmnyForever/OmnyForever_GoldDigger: OmnyForever_GoldDigger
+  OmnyForever/OmnyForever_LockedOut: OmnyForever_LockedOut
   OmnyForever/OmnyForever_LootBoss: OmnyForever_LootBoss
   OmnyForever/OmnyForever_NeedyGreedy: OmnyForever_NeedyGreedy
   OmnyForever/OmnyForever_UwUnravelator: OmnyForever_UwUnravelator

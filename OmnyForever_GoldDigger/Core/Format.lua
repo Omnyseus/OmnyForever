@@ -1,0 +1,23 @@
+-- GoldDigger: how a running time and an amount of money are written (pure).
+local _, ns = ...
+
+local Format = {}
+ns.Format = Format
+
+-- Seconds as "2:05", from an hour on "1:00:00".
+function Format.Duration(seconds)
+  local s = math.max(0, math.floor(seconds))
+  local h, m = math.floor(s / 3600), math.floor(s % 3600 / 60)
+  if h > 0 then return string.format("%d:%02d:%02d", h, m, s % 60) end
+  return string.format("%d:%02d", m, s % 60)
+end
+
+-- Copper as "1g 2s 3c" (rounded to whole copper, empty coins left out, "0c" for none).
+function Format.Money(copper)
+  local c = math.max(0, math.floor(copper + 0.5))
+  local parts = {}
+  if c >= 10000 then parts[#parts + 1] = math.floor(c / 10000) .. "g" end
+  if c % 10000 >= 100 then parts[#parts + 1] = math.floor(c % 10000 / 100) .. "s" end
+  if c % 100 > 0 or #parts == 0 then parts[#parts + 1] = (c % 100) .. "c" end
+  return table.concat(parts, " ")
+end

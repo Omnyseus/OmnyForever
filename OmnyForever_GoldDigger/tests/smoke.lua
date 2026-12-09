@@ -1,0 +1,322 @@
+-- Smoke test: loads the Core and GoldDigger in TOC order against a stubbed
+-- WoW API with fake loot messages and drives /gd, a Session (start, looted
+-- money, pause, resume, a /reload, a logout and login, a second character,
+-- stop), the Session window, the Module Tab and /gd debug. Catches wiring
+-- errors the pure tests cannot see.
+-- Run from the Module folder: luajit tests/smoke.lua
+
+-- WoW API ----------------------------------------------------------------------
+
+local chat = {}
+-- The wall clock (time()), moved on by the test.
+local wallClock = 1765270800
+_G.time = function() return wallClock end
+_G.GetTime = function() return 5 end
+_G.date = os.date
+-- The player's character (WoW Forever: first name and surname, no realm) and zone.
+local characterName, zoneText = "Omny Bonk", "Felwood"
+_G.UnitName = function() return characterName end
+_G.GetRealZoneText = function() return zoneText end
+_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
+_G.print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
+_G.SlashCmdList = {}
+_G.C_Timer = { After = function() end }
+_G.GameTooltip = { SetOwner = function() end, SetText = function() end, AddLine = function() end,
+  Show = function() end, Hide = function() end }
+-- The client's own loot texts (a German client: the message is not English).
+_G.YOU_LOOT_MONEY, _G.LOOT_MONEY_SPLIT = "Ihr erhaltet Beute: %s", "Euer Anteil an der Beute: %s"
+_G.GOLD_AMOUNT, _G.SILVER_AMOUNT, _G.COPPER_AMOUNT = "%d Gold", "%d Silber", "%d Kupfer"
+
+-- Events this client knows; registering any other one errors, as in WoW.
+-- LOOT_READY and CHAT_MSG_CURRENCY are missing here.
+local KNOWN_EVENTS = { PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true, PLAYER_LOGOUT = true, ADDON_LOADED = true,
+  CHAT_MSG_MONEY = true, CHAT_MSG_LOOT = true, LOOT_OPENED = true, LOOT_SLOT_CLEARED = true, LOOT_CLOSED = true,
+  PLAYER_MONEY = true }
+_G.C_EventUtils = { IsEventValid = function(event) return KNOWN_EVENTS[event] == true end }
+
+-- Secret values: the client hides them from AddOns; reading them errors, so
+-- only issecretvalue may look at them.
+local SECRET = setmetatable({}, {
+  __tostring = function() error("attempt to read a secret value") end,
+  __concat = function() error("attempt to concatenate a secret value") end,
+  __eq = function() error("attempt to compare a secret value") end,
+})
+_G.issecretvalue = function(v) return rawequal(v, SECRET) end
+
+-- Frames, textures and font strings: every widget remembers its parent, shown
+-- state, text and scripts; unknown methods (layout, colours) do nothing.
+local widgets = {}
+local Widget = {}
+local function newWidget(kind, parent)
+  local w = { kind = kind, parent = parent, shown = true, scripts = {}, events = {} }
+  widgets[#widgets + 1] = w
+  return setmetatable(w, { __index = function(_, k)
+    if Widget[k] then return Widget[k] end
+    if type(k) == "string" and k:match("^%u") then return function() end end
+  end })
+end
+function Widget:RegisterEvent(event)
+  if not KNOWN_EVENTS[event] then error("Attempt to register unknown event \"" .. event .. "\"") end
+  self.events[event] = true
+end
+function Widget:UnregisterEvent(event) self.events[event] = nil end
+function Widget:SetScript(name, fn) self.scripts[name] = fn end
+function Widget:GetScript(name) return self.scripts[name] end
+function Widget:Show()
+  if self.shown then return end
+  self.shown = true
+  if self.scripts.OnShow then self.scripts.OnShow(self) end
+end
+function Widget:Hide()
+  if not self.shown then return end
+  self.shown = false
+  if self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function Widget:SetShown(shown) if shown then self:Show() else self:Hide() end end
+function Widget:IsShown() return self.shown end
+function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
+function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
+function Widget:SetText(text) self.text = text end
+function Widget:GetText() return self.text end
+function Widget:CreateTexture() return newWidget("Texture", self) end
+function Widget:CreateFontString() return newWidget("FontString", self) end
+function Widget:SetPoint(...) self.points = self.points or {}; self.points[#self.points + 1] = { ... } end
+function Widget:ClearAllPoints() self.points = {} end
+function Widget:GetPoint(i) return unpack((self.points or {})[i or 1] or {}) end
+function Widget:SetHeight(h) self.height = h end
+function Widget:GetHeight() return self.height end
+function Widget:Click(button) if self.scripts.OnClick then self.scripts.OnClick(self, button or "LeftButton") end end
+_G.UIParent = newWidget("Frame")
+UIParent:SetHeight(768)
+_G.Minimap = newWidget("Frame")
+_G.CreateFrame = function(kind, name, parent)
+  local w = newWidget(kind, parent)
+  if name then _G[name] = w end
+  return w
+end
+_G.UISpecialFrames, _G.tinsert = {}, table.insert
+-- The Hub's Overview reads the AddOn list; this test only needs it to work.
+_G.C_AddOns = {
+  GetNumAddOns = function() return 0 end,
+  GetAddOnInfo = function() end, IsAddOnLoaded = function() end, GetAddOnDependencies = function() end,
+}
+local function fireEvent(event, ...)
+  for _, f in ipairs(widgets) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+  end
+end
+-- Lets `seconds` pass for the shown frames (their OnUpdate).
+local function tick(seconds)
+  for _, f in ipairs(widgets) do
+    if f.scripts.OnUpdate and f:IsVisible() then f.scripts.OnUpdate(f, seconds) end
+  end
+end
+
+local function isInside(w, root)
+  while w do if w == root then return true end; w = w.parent end
+  return false
+end
+local function visibleTexts(root)
+  local texts = {}
+  for _, w in ipairs(widgets) do
+    if w.kind == "FontString" and w.text and w:IsVisible() and isInside(w, root) then texts[#texts + 1] = w.text end
+  end
+  return texts
+end
+
+-- Load the Core, then the Module ---------------------------------------------------
+
+local function loadAddOn(dir, addonName)
+  local ns = {}
+  for line in io.lines(dir .. addonName .. ".toc") do
+    if line:match("%.lua%s*$") then
+      assert(loadfile(dir .. (line:gsub("\\", "/"):gsub("%s+$", ""))))(addonName, ns)
+    end
+  end
+  return ns
+end
+-- The AddOns load and the character enters the world: after a login
+-- (isReload false) or a /reload.
+local function enter(isReload)
+  loadAddOn("../OmnyForever/", "OmnyForever") -- the Core first (## Dependencies)
+  loadAddOn("", "OmnyForever_GoldDigger")
+  fireEvent("PLAYER_LOGIN")
+  fireEvent("PLAYER_ENTERING_WORLD", not isReload, isReload)
+end
+local function copy(v)
+  if type(v) ~= "table" then return v end
+  local t = {}
+  for k, x in pairs(v) do t[k] = copy(x) end
+  return t
+end
+-- The character leaves the world (PLAYER_LOGOUT fires before a reload too),
+-- the old UI is gone, GoldDiggerDB comes back as saved.
+local function leave()
+  fireEvent("PLAYER_LOGOUT")
+  for _, w in ipairs(widgets) do w.events = {} end
+  GoldDiggerSessionWindow = nil
+  GoldDiggerDB = copy(GoldDiggerDB)
+end
+local function reload() leave(); enter(true) end
+local function relog(seconds, name)
+  leave()
+  wallClock = wallClock + seconds
+  characterName = name or characterName
+  enter(false)
+end
+
+enter(false)
+
+local function gd(msg)
+  chat = {}
+  SlashCmdList.GOLDDIGGER(msg)
+  return chat
+end
+local function has(lines, text)
+  for _, l in ipairs(lines) do if l:find(text, 1, true) then return true end end
+  return false
+end
+local function check(cond, msg) if not cond then error(msg, 2) end; io.write("  ok   ", msg, "\n") end
+local function windowShown() return GoldDiggerSessionWindow ~= nil and GoldDiggerSessionWindow:IsShown() end
+local function windowTexts() return visibleTexts(GoldDiggerSessionWindow) end
+local function current(name) return GoldDiggerDB.current[name or characterName] end
+local function loot(message) fireEvent("CHAT_MSG_MONEY", message) end
+
+io.write("Smoke\n")
+
+local registered = OmnyForever.Modules()
+check(#registered == 1 and registered[1].key == "GoldDigger" and registered[1].name == "GoldDigger"
+  and registered[1].accent[1] == 0.722 and registered[1].accent[2] == 0.878 and registered[1].accent[3] == 0.29
+  and registered[1].tab and not registered[1].tooltip,
+  "GoldDigger registers with the Core: lime accent, a Module Tab, no Minimap Button tooltip section")
+check(type(GoldDiggerDB) == "table" and GoldDiggerDB.version == 1 and next(GoldDiggerDB.current) == nil,
+  "GoldDiggerDB exists after login (versioned), without a Session")
+check(not windowShown(), "the Session window is hidden while no Session exists")
+
+-- /gd and the Module Tab.
+gd("")
+local hub = OmnyForeverHub
+check(hub and hub:IsShown() and has(visibleTexts(hub), "No Session") and has(visibleTexts(hub), "0 saved Sessions"),
+  "/gd opens the Hub on the GoldDigger tab: no Session, none saved")
+local function hubButton(text)
+  for _, w in ipairs(widgets) do
+    if w.kind == "Button" and w.label and w.label.text == text and w:IsVisible() and isInside(w, hub) then return w end
+  end
+end
+check(has(gd("nonsense"), "/gd start"), "an unknown /gd command prints the commands")
+check(has(gd("pause"), "No Session") and has(gd("stop"), "No Session") and next(GoldDiggerDB.current) == nil,
+  "/gd pause and /gd stop without a Session say so")
+loot("Ihr erhaltet Beute: 5 Silber")
+check(next(GoldDiggerDB.current) == nil and #GoldDiggerDB.saved == 0, "money looted without a Session is not counted")
+
+-- Start (the tab's button), looted money.
+hubButton("Start Session"):Click()
+local s = current()
+check(s and s.state == "running" and s.character == "Omny Bonk" and s.zone == "Felwood" and s.startedAt == wallClock
+  and s.money == 0, "Start Session starts the character's Session: running, with character, zone and start")
+check(windowShown() and has(windowTexts(), "running") and has(windowTexts(), "0:00") and has(windowTexts(), "Pause"),
+  "the Session window shows by itself: running, 0:00, a Pause button")
+check(not hubButton("Start Session") and has(visibleTexts(hub), "Session running (Felwood)"),
+  "the tab shows the running Session instead of the Start button")
+check(has(gd("start"), "already exists") and current() == s, "/gd start with a Session says one exists")
+
+loot("Ihr erhaltet Beute: 1 Gold, 2 Silber, 3 Kupfer")
+check(s.money == 10203, "the player's looted money goes into the Haul")
+loot("Euer Anteil an der Beute: 50 Kupfer")
+check(s.money == 10253, "the player's share of a group's money goes into the Haul")
+loot("Bonk erhält Beute: 9 Gold")
+loot(SECRET)
+check(s.money == 10253, "another player's money and a secret message are not counted, without an error")
+wallClock = wallClock + 1800
+tick(1)
+check(has(windowTexts(), "30:00") and has(windowTexts(), "1|cffffd100g|r 2|cffc7c7cfs|r 53|cffeda55fc|r")
+  and has(windowTexts(), "2|cffffd100g|r 5|cffc7c7cfs|r 6|cffeda55fc|r / h"),
+  "half an hour later the window shows 30:00, the Haul and the Rate per hour")
+
+-- Pause and resume (the window's button, /gd).
+GoldDiggerSessionWindow.pause:Click()
+check(s.state == "paused" and has(windowTexts(), "paused") and has(windowTexts(), "Resume"),
+  "the window's Pause button pauses the Session and becomes Resume")
+loot("Ihr erhaltet Beute: 9 Gold")
+wallClock = wallClock + 600
+tick(1)
+check(s.money == 10253 and has(windowTexts(), "30:00"), "while paused neither money nor time counts")
+GoldDiggerSessionWindow.pause:Click()
+check(s.state == "running" and has(windowTexts(), "Pause"), "the Resume button resumes it")
+check(has(gd("pause"), "Session paused") and s.state == "paused" and has(gd("resume"), "Session resumed")
+  and s.state == "running", "/gd pause and /gd resume do the same")
+
+-- The window's position.
+check(GoldDiggerSessionWindow.points[1][1] == "LEFT", "the window starts at the left of the screen")
+GoldDiggerSessionWindow:ClearAllPoints()
+GoldDiggerSessionWindow:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 300, -200) -- as the game leaves it after a drag
+GoldDiggerSessionWindow.title.scripts.OnDragStop()
+check(GoldDiggerDB.window.point == "TOPLEFT" and GoldDiggerDB.window.x == 300 and GoldDiggerDB.window.y == -200,
+  "dragging the window stores its position per account")
+
+-- /reload: the Session goes on.
+wallClock = wallClock + 60
+reload()
+s = current()
+check(s and s.state == "running" and s.money == 10253 and windowShown() and has(windowTexts(), "31:00"),
+  "after a /reload the Session is still running, with its Haul and running time, and the window is back")
+check(GoldDiggerSessionWindow.points[1][1] == "TOPLEFT" and GoldDiggerSessionWindow.points[1][4] == 300,
+  "the window is where it was dragged to")
+fireEvent("PLAYER_ENTERING_WORLD", false, false) -- a loading screen (an instance portal)
+check(s.state == "running", "a loading screen does not pause the Session")
+
+-- Logout: paused; another character has no Session; back on the first it is there, paused.
+relog(7200, "Hunty Bonk")
+check(current("Omny Bonk").state == "paused" and current() == nil and not windowShown(),
+  "after a logout the Session is paused, and another character has none (no window)")
+zoneText = "Tanaris"
+gd("start")
+loot("Ihr erhaltet Beute: 70 Kupfer")
+check(current().zone == "Tanaris" and current().money == 70 and current("Omny Bonk").money == 10253 and windowShown(),
+  "the other character starts its own Session")
+relog(3600, "Omny Bonk")
+s = current()
+check(s.state == "paused" and windowShown() and has(windowTexts(), "paused") and has(windowTexts(), "31:00")
+  and has(windowTexts(), "Resume"),
+  "back on the first character its Session is there, paused, the time away not counted")
+gd("resume")
+wallClock = wallClock + 60
+loot("Ihr erhaltet Beute: 47 Kupfer")
+
+-- /gd debug.
+fireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: [Runenstoff]x2", SECRET)
+local dump = gd("debug")
+check(has(dump, "CHAT_MSG_MONEY = registered, seen 1x, not secret (last: Ihr erhaltet Beute: 47 Kupfer)")
+  and has(dump, "CHAT_MSG_LOOT = registered, seen 1x, SECRET (last: Ihr erhaltet Beute: [Runenstoff]x2, <secret>)")
+  and has(dump, "LOOT_READY = NOT REGISTERED") and has(dump, "LOOT_OPENED = registered, not seen yet"),
+  "/gd debug lists the loot events: registered or not, how often seen, the last arguments, secret or not")
+check(has(dump, "last money message = 47 copper, counted") and has(dump, "Ihr erhaltet Beute: %s")
+  and has(dump, "state=running") and has(dump, "character=Omny Bonk") and has(dump, "money=10300")
+  and has(dump, "saved Sessions = 0"), "/gd debug prints the money texts, the last money message and the Session as stored")
+
+-- Stop: saved, the window goes, a new Session can start.
+local stopChat = gd("stop")
+check(has(stopChat, "Session stopped and saved: 32:00, Haul 1g 3s") and current() == nil and #GoldDiggerDB.saved == 1
+  and GoldDiggerDB.saved[1].state == "stopped" and GoldDiggerDB.saved[1].money == 10300
+  and GoldDiggerDB.saved[1].zone == "Felwood" and GoldDiggerDB.saved[1].stoppedAt == wallClock,
+  "/gd stop stops the Session and saves it")
+check(not windowShown(), "the window hides when the Session is stopped")
+check(current("Hunty Bonk").state == "paused", "the other character's Session is untouched")
+gd("")
+hub = OmnyForeverHub
+check(has(visibleTexts(hub), "1 saved Session") and hubButton("Start Session") ~= nil,
+  "the tab counts the saved Session and offers Start again")
+gd("start")
+GoldDiggerSessionWindow.stop:Click()
+check(#GoldDiggerDB.saved == 2 and current() == nil and not windowShown(), "the window's Stop button stops and saves too")
+
+-- A client that gives no name, and broken saved variables.
+leave()
+GoldDiggerDB = "broken"
+_G.UnitName = function() error("no unit") end
+enter(false)
+gd("start")
+check(type(GoldDiggerDB) == "table" and GoldDiggerDB.current["?"] and windowShown(),
+  "broken saved variables and a client without a character name do not stop the Module")
+
+io.write("\nsmoke passed\n")

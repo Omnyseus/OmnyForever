@@ -1,0 +1,122 @@
+-- A Session: its states, its running time (paused time left out), its Haul
+-- and its Rate. Times are seconds since 1970, money is copper.
+local H = require("harness")
+local ns = H.loadCore()
+local Session = ns.Session
+
+io.write("Session\n")
+
+local function started(now)
+  return Session.Start(now or 1000, { character = "Omny Bonk", zone = "Felwood" })
+end
+
+H.test("a started Session is running and knows its character, zone and start", function()
+  local s = started(1000)
+  H.eq({ s.state, s.character, s.zone, s.startedAt }, { "running", "Omny Bonk", "Felwood", 1000 })
+  H.eq({ Session.RunningTime(s, 1000), Session.Haul(s), Session.Rate(s, 1000) }, { 0, 0, 0 })
+end)
+
+H.test("the running time grows while the Session runs", function()
+  H.eq(Session.RunningTime(started(1000), 1090), 90)
+end)
+
+H.test("paused time does not count towards the running time", function()
+  local s = started(1000)
+  H.eq(Session.Pause(s, 1060), true)
+  H.eq({ s.state, Session.RunningTime(s, 1500) }, { "paused", 60 })
+  H.eq(Session.Resume(s, 2000), true)
+  H.eq({ s.state, Session.RunningTime(s, 2030) }, { "running", 90 })
+end)
+
+H.test("pausing a paused Session and resuming a running one change nothing", function()
+  local s = started(1000)
+  H.eq(Session.Resume(s, 1010), false)
+  Session.Pause(s, 1060)
+  H.eq(Session.Pause(s, 1200), false)
+  H.eq(Session.RunningTime(s, 1300), 60)
+end)
+
+H.test("a stopped Session keeps its running time and its end, and cannot go on", function()
+  local s = started(1000)
+  H.eq(Session.Stop(s, 1120), true)
+  H.eq({ s.state, s.stoppedAt, Session.RunningTime(s, 9999) }, { "stopped", 1120, 120 })
+  H.eq({ Session.Resume(s, 1200), Session.Pause(s, 1200), Session.Stop(s, 1200) }, { false, false, false })
+end)
+
+H.test("a paused Session stops with the running time it had", function()
+  local s = started(1000)
+  Session.Pause(s, 1060)
+  Session.Stop(s, 5000)
+  H.eq({ s.state, Session.RunningTime(s, 9999) }, { "stopped", 60 })
+end)
+
+H.test("looted money counts in the Haul of a running Session only", function()
+  local s = started(1000)
+  H.eq(Session.AddMoney(s, 250), true)
+  Session.Pause(s, 1060)
+  H.eq(Session.AddMoney(s, 999), false)
+  Session.Resume(s, 1100)
+  Session.AddMoney(s, 50)
+  Session.Stop(s, 1200)
+  H.eq(Session.AddMoney(s, 999), false)
+  H.eq({ s.money, Session.Haul(s) }, { 300, 300 })
+end)
+
+H.test("money that is not a positive number is not counted", function()
+  local s = started(1000)
+  H.eq({ Session.AddMoney(s, 0), Session.AddMoney(s, -5), Session.AddMoney(s, "12"), Session.AddMoney(s, nil) },
+    { false, false, false, false })
+  H.eq(Session.Haul(s), 0)
+end)
+
+H.test("the Rate is the Haul per hour of running time", function()
+  local s = started(1000)
+  Session.AddMoney(s, 1000)
+  H.eq(Session.Rate(s, 1000 + 1800), 2000) -- 10s in half an hour
+  Session.Pause(s, 1000 + 1800)
+  H.eq(Session.Rate(s, 99999), 2000, "a pause does not lower the Rate")
+end)
+
+H.test("the Rate is 0 before any running time has passed", function()
+  local s = started(1000)
+  Session.AddMoney(s, 1000)
+  H.eq(Session.Rate(s, 1000), 0)
+end)
+
+H.test("a clock that jumps back never gives a negative running time", function()
+  H.eq(Session.RunningTime(started(1000), 900), 0)
+end)
+
+H.test("after a reload a running Session goes on, the reload counted", function()
+  local s = started(1000)
+  Session.Leave(s, 1060)
+  H.eq(Session.RunningTime(s, 5000), 60, "nothing counts while the character is away")
+  Session.Return(s, false)
+  H.eq({ s.state, Session.RunningTime(s, 1070) }, { "running", 70 })
+end)
+
+H.test("after a logout a running Session is paused as of the logout", function()
+  local s = started(1000)
+  Session.Leave(s, 1060)
+  Session.Return(s, true)
+  H.eq({ s.state, Session.RunningTime(s, 90000) }, { "paused", 60 })
+  Session.Resume(s, 90000)
+  H.eq(Session.RunningTime(s, 90010), 70)
+end)
+
+H.test("a paused Session stays paused across a reload and a logout", function()
+  local s = started(1000)
+  Session.Pause(s, 1060)
+  Session.Leave(s, 1100)
+  Session.Return(s, false)
+  H.eq({ s.state, Session.RunningTime(s, 2000) }, { "paused", 60 })
+  Session.Leave(s, 2100)
+  Session.Return(s, true)
+  H.eq({ s.state, Session.RunningTime(s, 9000) }, { "paused", 60 })
+end)
+
+H.test("a running Session found after a logout it never saw (a crash) is paused without the time away", function()
+  local s = started(1000)
+  Session.Return(s, true)
+  H.eq({ s.state, Session.RunningTime(s, 90000) }, { "paused", 0 })
+end)

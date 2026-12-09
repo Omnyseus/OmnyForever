@@ -16,6 +16,8 @@ OmnyForever/                    repo root (GLOSSARY.md, GLOSSARY-MAP.md, docs/, 
   OmnyForever_BetaCarrot/       Module (own GLOSSARY.md, docs/, tests/)
   OmnyForever_UwUnravelator/    Module (own GLOSSARY.md, docs/, tests/)
   OmnyForever_NeedyGreedy/      Module (own GLOSSARY.md, docs/, tests/), added 2026-12-05
+  OmnyForever_LockedOut/        Module (own GLOSSARY.md, tests/), added 2026-12-09
+  OmnyForever_GoldDigger/       Module (own GLOSSARY.md, docs/, tests/), added 2026-12-09
 ```
 
 `install.ps1` (root) copies the Core and every Module folder (without tests, docs, .git) into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\` and **deletes the old `BetaCarrot` and `UwUnravelator` folders** there (printing that it did), so nothing runs twice. One command (`test.ps1`) runs the TOC check and the tests of the Core and all Modules (LuaJIT from the PATH, or `-LuaJIT <path>`).
@@ -31,6 +33,8 @@ All of them: `## Interface: 16001`, `## Group: OmnyForever`, `## Category: Omny 
 | `OmnyForever_UwUnravelator` | `Omny Forever [UwUnravelator]` | `OmnyForever, AtlasLootClassic, Auctionator` | `UwUnravelatorDB` (per account, unchanged) |
 | `OmnyForever_NeedyGreedy` | `Omny Forever [NeedyGreedy]` (gold `#FFD24A`) | `OmnyForever` | `NeedyGreedyDB` (per account: History, Board position, close delay) |
 | `OmnyForever_Arcade` | `Omny Forever [Arcade] (experimental)` (violet `#B98CF5`, the suffix grey `#808080`) | `OmnyForever` | `OmnyArcadeDB` (per account: settings, Stats, window positions) |
+| `OmnyForever_GoldDigger` | `Omny Forever [GoldDigger]` (lime `#B8E04A`) | `OmnyForever` (optional: `Auctionator`) | `GoldDiggerDB` (per account: the current Session per character, the saved Sessions, the Session window's position) |
+| `OmnyForever_LockedOut` | `Omny Forever [LockedOut]` (coral red `#F25F5C`) | `OmnyForever` | `LockedOutDB` (per account: the Entries of every character) |
 | `OmnyForever_LootBoss` | `Omny Forever [LootBoss]` (mint `#5FD38D`) | `OmnyForever` | `LootBossDB` (per account: the Boss Book, Paid Today per character, the Reminder and Collect data switches, the Alert's position, the Log, last Quest Flags per character) |
 
 The bracket in each Title is coloured in that AddOn's accent. No `LoadOnDemand`. No migration of old settings (the user sets things up again).
@@ -99,3 +103,9 @@ One button (BetaCarrot's own one is gone since Slice 3). The logo as icon. Click
 - Games against other players who have Omny Forever; v1: the **Class Duel**, a 1v1 card duel with simultaneous hidden Picks (commit-reveal over whispers), four classes, a Pick timer, Surrender and Rematch, **Practice vs Bot**, Stats per account. Always 2 players, never GUILD messages, no gold stakes.
 - Violet accent `#B98CF5`; `/oa` (Polestar Arcade owns `/arcade`) opens the Hub on its tab; no section in the Minimap Button tooltip. Its AddOn messages stay inside the Module (the Core gets no speculative service).
 - Details: [Arcade SPEC](../OmnyForever_Arcade/docs/SPEC.md); terms: [Arcade GLOSSARY](../OmnyForever_Arcade/GLOSSARY.md).
+
+### LockedOut (new, grilled 2026-12-09)
+
+- Counts each new instance a character enters as an **Entry** against the game's hourly **Limit** (5 new instances within 60 minutes; dungeons and raids, not battlegrounds), per character, kept per account in `LockedOutDB` across reloads and restarts. The game has no API for the count: the Module tells a new instance from the same one by the instance ID in creature GUIDs, and until one is seen by the instance map, the game's reset message and the time since leaving.
+- Coral red accent `#F25F5C`; `/lo` opens the Hub on its tab (a placeholder with the count so far), `/lo debug` prints the count, the Entries and what the client gives. The Minimap Button tooltip section, the chat warnings and the list of Entries follow (tickets 02, 03).
+- Details: [spec](../.scratch/lockedout/spec.md); terms: [LockedOut GLOSSARY](../OmnyForever_LockedOut/GLOSSARY.md).

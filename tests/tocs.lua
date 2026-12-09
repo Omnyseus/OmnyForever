@@ -20,12 +20,19 @@ local EXPECTED = {
   OmnyForever_Arcade = {
     Title = "Omny Forever |cffb98cf5[Arcade]|r |cff808080(experimental)|r", Dependencies = "OmnyForever", SavedVariables = "OmnyArcadeDB",
   },
+  OmnyForever_GoldDigger = {
+    Title = "Omny Forever |cffb8e04a[GoldDigger]|r", Dependencies = "OmnyForever", OptionalDeps = "Auctionator",
+    SavedVariables = "GoldDiggerDB",
+  },
+  OmnyForever_LockedOut = {
+    Title = "Omny Forever |cfff25f5c[LockedOut]|r", Dependencies = "OmnyForever", SavedVariables = "LockedOutDB",
+  },
   OmnyForever_LootBoss = {
     Title = "Omny Forever |cff5fd38d[LootBoss]|r", Dependencies = "OmnyForever", SavedVariables = "LootBossDB",
   },
 }
 local SHARED = { Interface = "16001", Group = "OmnyForever", Category = "Omny Forever", IconTexture = ICON }
-local CHECKED = { "Title", "Interface", "Group", "Category", "IconTexture", "Dependencies", "SavedVariables",
+local CHECKED = { "Title", "Interface", "Group", "Category", "IconTexture", "Dependencies", "OptionalDeps", "SavedVariables",
   "SavedVariablesPerCharacter", "LoadOnDemand" }
 
 local failed = 0
