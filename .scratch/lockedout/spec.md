@@ -42,6 +42,12 @@ A new Omny Forever Module, **LockedOut**. It counts each new instance a characte
 - **Adapter** around all game calls and events, each guarded (missing functions, unknown events, secret values never error).
 - **Warnings** go to chat through the Core's Printer, once per reached count (not again on a reload).
 - **Module Tab UI**: same page size and flat look as the other Module Tabs: the current character's Entries with a countdown each, a remove button per Entry, an "Add Entry" button, and the other characters with "n/5, next free in …".
+- **Module Tab, decided in ticket 03:**
+  - The Entries are listed with the one that frees first on top. The countdowns run while the tab is shown; an Entry that frees its slot disappears.
+  - **Other characters:** only those with at least one counted Entry are listed (by name, "n/5, next free in …"). A character not listed has all 5 Free Slots; the tab says so. So a deleted or long unused character leaves the list by itself.
+  - **Remove** marks the Entry as not counting instead of deleting it: it still says which instance the character was in, so walking back into that instance is not counted again. It is dropped from the store once another instance is the newest.
+  - **Add Entry** adds an Entry named "Added by hand", entered now (the real time is unknown; the latest possible one frees the slot last). It is refused, with a chat line, when no Free Slot is left. It is no instance the character was seen in: it does not decide whether the next instance is new.
+  - The tab reads counts and free times only through the Entry store, so a change of the counting rule changes nothing in the tab.
 - UI text in English.
 
 ## Testing Decisions

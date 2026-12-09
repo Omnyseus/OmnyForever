@@ -4,7 +4,9 @@
 -- Entry), a /reload inside, a reset and the same dungeon again (a new Entry), a
 -- battleground (no Entry), an alt with its own count, the game's refusal,
 -- time passing until the slots are free again, a client restart, /lo,
--- /lo debug and logging out inside. Catches wiring errors the pure tests cannot see.
+-- /lo debug and logging out inside. Then the Module Tab in the Hub: the empty
+-- state, the list of Entries with its countdowns, Add Entry, Remove, the
+-- other characters. Catches wiring errors the pure tests cannot see.
 -- Run from the Module folder: luajit tests/smoke.lua
 local chat = {}
 _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
@@ -165,6 +167,31 @@ local function entries(character) return LockedOutDB.characters[character or "Om
 local function visibleText(text)
   for _, w in ipairs(widgets) do
     if w.kind == "FontString" and w:IsVisible() and w.text == text then return true end
+  end
+end
+
+-- Whether a shown text starts with `text`.
+local function visibleStart(text)
+  for _, w in ipairs(widgets) do
+    if w.kind == "FontString" and w:IsVisible() and type(w.text) == "string" and w.text:sub(1, #text) == text then
+      return true
+    end
+  end
+end
+-- The shown buttons labelled `label`, top row first.
+local function buttons(label)
+  local found = {}
+  for _, w in ipairs(widgets) do
+    if w.kind == "Button" and w:IsVisible() and w.label and w.label.text == label then found[#found + 1] = w end
+  end
+  return found
+end
+local function click(button) button.scripts.OnClick(button) end
+-- `seconds` pass in front of the open Hub: every shown frame's OnUpdate runs.
+local function wait(seconds)
+  clock = clock + seconds
+  for _, w in ipairs(widgets) do
+    if w.scripts.OnUpdate and w:IsVisible() then w.scripts.OnUpdate(w, seconds) end
   end
 end
 
@@ -341,5 +368,69 @@ zone(STRAT, 60)
 debug()
 check(#entries() == 2 and LockedOutDB.characters.Omny == nil and chatHas("Instances ?/5"),
   "with a secret surname nothing is counted (no second character under the first name alone), without an error")
+
+-- The Module Tab ---------------------------------------------------------------------------
+
+-- A fresh account at 21:00: the alt in Blackrock Depths, then Omny opens the tab.
+surname = "Bonk"
+LockedOutDB = nil
+clock = T0 + 7 * 86400
+here = WORLD
+playerName = "Twink"
+login(true)
+zone(BRD, 60)
+zone(WORLD, 60)
+playerName = "Omny"
+login(true)
+SlashCmdList.LOCKEDOUT("")
+check(visibleText("Instances 0/5") and visibleStart("No Entries: this character has all 5 Free Slots.") and #buttons("Remove") == 0,
+  "the tab without Entries: 0/5 and what the Module counts")
+check(visibleText("Twink Bonk") and visibleText("1/5") and visibleText("next free in 59:00"),
+  "the tab lists the other character with its count and next Free Slot")
+
+zone(STRAT, 60)
+check(visibleText("Instances 1/5, next free in 60:00") and visibleText("Stratholme") and visibleText("entered 21:03")
+  and visibleText("free in 60:00") and not visibleStart("No Entries") and #buttons("Remove") == 1,
+  "entering an instance with the tab open: the Entry shows up with the time entered and its countdown")
+wait(75)
+check(visibleText("free in 58:45") and visibleText("Instances 1/5, next free in 58:45") and visibleText("next free in 56:45"),
+  "the countdowns run while the tab is open")
+
+click(buttons("Add Entry")[1])
+check(visibleText("Instances 2/5, next free in 58:45") and visibleText("Added by hand") and visibleText("free in 60:00")
+  and #entries() == 2 and entries()[2].manual == true, "Add Entry adds an Entry entered now, kept in LockedOutDB")
+debug()
+check(chatHas("Instances 2/5"), "... and /lo debug counts it")
+
+click(buttons("Remove")[1])
+check(visibleText("Instances 1/5, next free in 60:00") and not visibleText("Stratholme") and visibleText("Added by hand")
+  and #buttons("Remove") == 1, "Remove takes the Entry out of the list and the count")
+zone(WORLD, 60)
+zone(STRAT, 60)
+check(visibleText("Instances 1/5, next free in 58:00"), "walking back into the instance of the removed Entry does not count it again")
+
+for _ = 1, 4 do click(buttons("Add Entry")[1]) end
+chat = {}
+check(visibleStart("Instances 5/5") and #buttons("Remove") == 5, "Add Entry up to the Limit")
+click(buttons("Add Entry")[1])
+check(visibleStart("Instances 5/5") and #buttons("Remove") == 5 and chatHas("No Entry added: the Limit of 5 is reached."),
+  "Add Entry without a Free Slot adds nothing and says so")
+
+wait(55 * 60)
+check(#buttons("Remove") == 5 and not visibleText("Twink Bonk") and visibleStart("None of your other characters has an Entry"),
+  "the other character goes from the open tab when its Entry frees its slot")
+wait(180)
+check(visibleText("Instances 4/5, next free in 2:00") and #buttons("Remove") == 4,
+  "an Entry that frees its slot disappears from the open tab")
+wait(120)
+check(visibleText("Instances 0/5") and visibleStart("No Entries") and #buttons("Remove") == 0,
+  "when every Entry is free the tab is empty again")
+
+surname = SECRET
+wait(1)
+check(visibleText("Instances ?/5") and visibleStart("The client does not give this character's name"),
+  "with a secret surname the tab says nothing is counted, without an error")
+click(buttons("Add Entry")[1])
+check(LockedOutDB.characters.Omny == nil, "... and Add Entry adds nothing")
 
 io.write("\nsmoke passed\n")

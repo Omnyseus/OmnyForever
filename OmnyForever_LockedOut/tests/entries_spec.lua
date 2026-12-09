@@ -8,6 +8,13 @@ local STRAT = { name = "Stratholme", type = "party", mapID = 329 }
 local BRD = { name = "Blackrock Depths", type = "party", mapID = 230 }
 local T0 = 1800000000
 
+-- The Entry the character entered at `entered`, as the store lists it (nil when it lists none).
+local function listed(store, character, entered)
+  for _, entry in ipairs(store:List(character, entered)) do
+    if entry.entered == entered then return entry end
+  end
+end
+
 print("Entries")
 
 H.test("a new instance is an Entry", function()
@@ -402,4 +409,165 @@ end)
 H.test("a time span reads as minutes and seconds", function()
   H.eq({ Entries.Duration(2600), Entries.Duration(59), Entries.Duration(3600), Entries.Duration(0.4) },
     { "43:20", "0:59", "60:00", "0:01" })
+end)
+
+-- Correcting the count by hand ------------------------------------------------------------
+
+H.test("a removed Entry no longer counts", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Leave(OMNY, T0 + 600)
+  store:Enter(OMNY, BRD, T0 + 900)
+  H.eq(store:Remove(OMNY, listed(store, OMNY, T0)), true)
+  H.eq(store:List(OMNY, T0 + 1000), { { name = "Blackrock Depths", mapID = 230, entered = T0 + 900, freesAt = T0 + 4500 } })
+  H.eq(store:NextFreeIn(OMNY, T0 + 1000), 3500)
+end)
+
+H.test("removing an Entry that is not there changes nothing", function()
+  local store = Entries.Open({})
+  local entry = { name = "Stratholme", mapID = 329, entered = T0, freesAt = T0 + 3600 }
+  H.eq(store:Remove(OMNY, entry), false)
+  store:Enter(OMNY, STRAT, T0)
+  H.eq(store:Remove(ALT, entry), false)
+  H.eq(store:Remove(OMNY, entry), true)
+  H.eq(store:Remove(OMNY, entry), false) -- a second click on a row not yet redrawn
+  H.eq(store:Count(OMNY, T0 + 10), 0)
+end)
+
+H.test("walking back into the instance of a removed Entry does not count it again", function()
+  local db = {}
+  local store = Entries.Open(db)
+  store:Enter(OMNY, STRAT, T0)
+  store:Remove(OMNY, listed(store, OMNY, T0))
+  store:Enter(OMNY, STRAT, T0 + 60) -- a zone change inside
+  store:Leave(OMNY, T0 + 600)
+  store:Enter(OMNY, STRAT, T0 + 660)
+  H.eq(store:Count(OMNY, T0 + 700), 0)
+  store = Entries.Open(db) -- also after a reload
+  store:Enter(OMNY, STRAT, T0 + 720)
+  store:Leave(OMNY, T0 + 800)
+  store:Enter(OMNY, STRAT, T0 + 860)
+  H.eq(store:Count(OMNY, T0 + 900), 0)
+end)
+
+H.test("a reset after a removed Entry makes the next instance an Entry again", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Remove(OMNY, listed(store, OMNY, T0))
+  store:Leave(OMNY, T0 + 600)
+  store:Reset(OMNY)
+  store:Enter(OMNY, STRAT, T0 + 660)
+  H.eq(store:Count(OMNY, T0 + 700), 1)
+end)
+
+H.test("a removed Entry is dropped from the store once another instance is the newest", function()
+  local db = {}
+  local store = Entries.Open(db)
+  store:Enter(OMNY, STRAT, T0)
+  store:Leave(OMNY, T0 + 600)
+  store:Remove(OMNY, listed(store, OMNY, T0))
+  store:Enter(OMNY, BRD, T0 + 900)
+  store:Leave(OMNY, T0 + 1000)
+  store:Enter(OMNY, STRAT, T0 + 1100)
+  H.eq(#db.characters[OMNY].entries, 2)
+  H.eq(store:Count(OMNY, T0 + 1100), 2)
+end)
+
+H.test("an Entry added by hand counts for 60 minutes from then", function()
+  local db = {}
+  local store = Entries.Open(db)
+  H.eq(store:Add(OMNY, "Added by hand", T0), true)
+  H.eq(store:List(OMNY, T0 + 10), { { name = "Added by hand", manual = true, entered = T0, freesAt = T0 + 3600 } })
+  H.eq(Entries.Open(db):Count(OMNY, T0 + 3599), 1)
+  H.eq(store:Count(OMNY, T0 + 3600), 0)
+end)
+
+H.test("an Entry added by hand does not make the instance the character was in a new one", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Leave(OMNY, T0 + 600)
+  store:Add(OMNY, "Added by hand", T0 + 630)
+  store:Enter(OMNY, STRAT, T0 + 660)
+  H.eq(store:Count(OMNY, T0 + 700), 2)
+end)
+
+H.test("no Entry is added by hand without a Free Slot", function()
+  local store = Entries.Open({})
+  for i = 1, 5 do H.eq(store:Add(OMNY, "Added by hand", T0 + i), true) end
+  H.eq(store:Add(OMNY, "Added by hand", T0 + 10), false)
+  H.eq(store:Count(OMNY, T0 + 10), 5)
+  H.eq(store:Add(OMNY, "Added by hand", T0 + 3601), true)
+end)
+
+H.test("an Entry added by hand can be removed again", function()
+  local store = Entries.Open({})
+  store:Add(OMNY, "Added by hand", T0)
+  H.eq(store:Remove(OMNY, listed(store, OMNY, T0)), true)
+  H.eq(store:Count(OMNY, T0 + 10), 0)
+end)
+
+H.test("of an instance and an Entry added by hand in the same second, the one chosen is removed", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Add(OMNY, "Added by hand", T0)
+  store:Remove(OMNY, store:List(OMNY, T0)[2])
+  H.eq(store:List(OMNY, T0 + 10), { { name = "Stratholme", mapID = 329, entered = T0, freesAt = T0 + 3600 } })
+end)
+
+H.test("of two Entries added by hand in the same second, removing takes one", function()
+  local store = Entries.Open({})
+  store:Add(OMNY, "Added by hand", T0)
+  store:Add(OMNY, "Added by hand", T0)
+  store:Remove(OMNY, listed(store, OMNY, T0))
+  H.eq(store:Count(OMNY, T0 + 10), 1)
+  store:Remove(OMNY, listed(store, OMNY, T0))
+  H.eq(store:Count(OMNY, T0 + 10), 0)
+end)
+
+H.test("freed Entries added by hand are dropped from the store", function()
+  local db = {}
+  local store = Entries.Open(db)
+  store:Enter(OMNY, STRAT, T0)
+  store:Leave(OMNY, T0 + 600)
+  store:Add(OMNY, "Added by hand", T0 + 700)
+  store:Enter(OMNY, BRD, T0 + 86400)
+  H.eq(#db.characters[OMNY].entries, 2) -- Stratholme (the instance before) and Blackrock Depths
+end)
+
+H.test("the Entries are listed with the one that frees first on top", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Identify(OMNY, { mapID = 329, instanceID = "4170-1" })
+  store:Leave(OMNY, T0 + 600)
+  store:Enter(OMNY, STRAT, T0 + 1200) -- taken for the same Entry
+  store:Add(OMNY, "Added by hand", T0 + 1205)
+  store:Identify(OMNY, { mapID = 329, instanceID = "4170-2" }) -- a new instance after all, entered at T0 + 1200
+  local order = {}
+  for i, entry in ipairs(store:List(OMNY, T0 + 1300)) do order[i] = entry.entered - T0 end
+  H.eq(order, { 0, 1200, 1205 })
+end)
+
+-- The account's other characters -------------------------------------------------------------
+
+H.test("the other characters with an Entry, by name, each with its count and next Free Slot", function()
+  local store = Entries.Open({})
+  store:Enter(OMNY, STRAT, T0)
+  store:Enter("Zed Bonk", BRD, T0 + 100)
+  store:Enter(ALT, STRAT, T0 + 200)
+  store:Leave(ALT, T0 + 300)
+  store:Enter(ALT, BRD, T0 + 400)
+  H.eq(store:Others(OMNY, T0 + 600), {
+    { character = ALT, count = 2, nextFreeIn = 3200 },
+    { character = "Zed Bonk", count = 1, nextFreeIn = 3100 },
+  })
+end)
+
+H.test("a character without a counted Entry is not among the others", function()
+  local store = Entries.Open({})
+  store:Enter(ALT, STRAT, T0)
+  store:Enter("Zed Bonk", BRD, T0 + 100)
+  store:Remove("Zed Bonk", listed(store, "Zed Bonk", T0 + 100))
+  H.eq(store:Others(OMNY, T0 + 600), { { character = ALT, count = 1, nextFreeIn = 3000 } })
+  H.eq(store:Others(OMNY, T0 + 3600), {})
+  H.eq(store:Others(ALT, T0 + 600), {})
 end)

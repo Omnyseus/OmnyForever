@@ -43,6 +43,35 @@ function App.StatusText()
   return nextFree and (text .. ", next free in " .. Entries.Duration(nextFree)) or text
 end
 
+-- What the Module Tab shows for the player's character: { now, entries (the
+-- store's List), others (the store's Others) }; nil while the character or
+-- the time cannot be read.
+function App.View()
+  local store, character, now = state()
+  if not store then return nil end
+  return { now = now, entries = store:List(character, now), others = store:Others(character, now) }
+end
+
+-- The name of an Entry added by hand.
+local ADDED = "Added by hand"
+
+-- Add Entry in the tab: an Entry the Module missed, as entered now.
+function App.AddEntry()
+  local store, character, now = state()
+  if not store then return end
+  if not store:Add(character, ADDED, now) then
+    App.Print("No Entry added: the Limit of " .. Entries.LIMIT .. " is reached.")
+  end
+  ns.Tab.Refresh()
+end
+
+-- Remove in the tab: `entry` (one of View's entries) does not count.
+function App.RemoveEntry(entry)
+  local store, character = state()
+  if store then store:Remove(character, entry) end
+  ns.Tab.Refresh()
+end
+
 -- Where the player is now: a new instance becomes an Entry, the open world
 -- or a battleground ends the stay.
 local function readInstance()

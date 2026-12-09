@@ -9,7 +9,7 @@ The game's rule that a character may enter only 5 new instances within 60 minute
 _Avoid_: Lockout (that is a raid's weekly save), cap, instance lock
 
 **Entry**:
-One new instance a character entered, counted against the **Limit** for 60 minutes from the moment of entering. Walking out and back into the same instance is the same Entry; entering after a reset is a new one.
+One new instance a character entered, counted against the **Limit** for 60 minutes from the moment of entering. Walking out and back into the same instance is the same Entry; entering after a reset is a new one. The player can correct the count in the **Module Tab**: remove an Entry the game did not count, or add one the Module missed.
 _Avoid_: Lockout, instance, run, visit, ID
 
 **Free Slot**:

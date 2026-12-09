@@ -1,7 +1,10 @@
 -- LockedOut: the Entry store (pure). Per character the Entries counted
 -- against the Limit, kept in LockedOutDB:
 --   db = { version = 1, characters = { ["Omny Bonk"] = { entries = { Entry, ... }, reset = true|nil } } }
---   Entry = { name, mapID, instanceID?, entered, left? }   (times in seconds since 1970, oldest first)
+--   Entry = { name, mapID?, instanceID?, entered, left?, manual?, removed? }   (times in seconds since 1970)
+-- `manual` = added by hand (Add): it counts, but is no instance the character
+-- was seen in. `removed` = taken out by hand (Remove): it does not count, but
+-- still says which instance the character was in.
 -- `instanceID` tells one instance of a map from the next (from a creature's
 -- GUID, ParseGUID); until one is seen, the map and `reset` decide.
 -- `reset` = a reset was seen since the character last entered an instance.
@@ -70,19 +73,32 @@ local function sameMap(entry, info)
   return entry.name == info.name
 end
 
--- Drops the Entries that have freed their slot, but never the newest one:
--- it says which instance the character was in last.
+-- Whether `entry` counts against the Limit at `now`.
+local function counts(entry, now)
+  return not entry.removed and Entries.FreesAt(entry) > now
+end
+
+-- The newest Entry the character was seen entering (none added by hand): it
+-- says which instance the character was in last.
+local function lastSeen(entries)
+  for i = #entries, 1, -1 do
+    if not entries[i].manual then return entries[i] end
+  end
+end
+
+-- Drops the Entries that do not count any more, but never the instance the
+-- character was in last.
 function Store:prune(char, now)
-  local kept, entries = {}, char.entries
-  for i, entry in ipairs(entries) do
-    if i == #entries or Entries.FreesAt(entry) > now then kept[#kept + 1] = entry end
+  local kept, last = {}, lastSeen(char.entries)
+  for _, entry in ipairs(char.entries) do
+    if entry == last or counts(entry, now) then kept[#kept + 1] = entry end
   end
   char.entries = kept
 end
 
 -- The character is at `now` in `info` = { name, type, mapID } (GetInstanceInfo
 -- after a loading screen). A new instance becomes an Entry: one that is not
--- the instance of the newest Entry (another map, a reset in between, or left
+-- the instance the character was in last (another map, a reset in between, or left
 -- so long ago that the game has reset it). Where in doubt it counts: one
 -- Entry too many is better than being refused at the portal by surprise.
 -- Anything but a dungeon or raid means the character left (Leave).
@@ -96,7 +112,7 @@ function Store:Enter(character, info, now)
   -- instance ID may still show the new Entry to be the same instance (Identify).
   self:prune(char, now)
   local entries = char.entries
-  local entry = entries[#entries]
+  local entry = lastSeen(entries)
   local same = entry and sameMap(entry, info) and not char.reset
     and not (entry.left and now - entry.left >= Entries.EMPTY_RESET)
   local created = not same
@@ -170,20 +186,51 @@ function Store:ResetSeen(character)
   return char ~= nil and char.reset == true
 end
 
--- The character's Entries at `now`, oldest first, each a copy with `freesAt`
--- (the time it frees its slot). Empty for an unknown character.
+-- The character's Entries at `now`, the one that frees its slot first on
+-- top, each a copy with `freesAt` (the time it frees its slot). Empty for an
+-- unknown character.
 function Store:List(character, now)
   local list = {}
   local char = self.db.characters[character]
   for _, entry in ipairs(char and char.entries or {}) do
-    local freesAt = Entries.FreesAt(entry)
-    if freesAt > now then
-      local copy = { freesAt = freesAt }
+    if counts(entry, now) then
+      local copy = { freesAt = Entries.FreesAt(entry) }
       for k, v in pairs(entry) do copy[k] = v end
       list[#list + 1] = copy
     end
   end
+  -- Entries freeing together stay in the order they are stored in.
+  local stored = {}
+  for i, entry in ipairs(list) do stored[entry] = i end
+  table.sort(list, function(a, b)
+    if a.freesAt ~= b.freesAt then return a.freesAt < b.freesAt end
+    return stored[a] < stored[b]
+  end)
   return list
+end
+
+-- The player says `listed`, one of the character's Entries as List gave it,
+-- does not count. True when it was still there.
+function Store:Remove(character, listed)
+  local char = self.db.characters[character]
+  for _, entry in ipairs(char and char.entries or {}) do
+    if not entry.removed and entry.entered == listed.entered and entry.name == listed.name
+      and entry.manual == listed.manual and entry.instanceID == listed.instanceID then
+      entry.removed = true
+      return true
+    end
+  end
+  return false
+end
+
+-- The player adds an Entry the Module missed, as entered at `now` (the real
+-- time is not known; the latest possible one frees the slot last). False
+-- without a Free Slot.
+function Store:Add(character, name, now)
+  if self:FreeSlots(character, now) == 0 then return false end
+  local entries = self:char(character).entries
+  entries[#entries + 1] = { name = name, entered = now, manual = true }
+  return true
 end
 
 -- How many Entries the character has against the Limit at `now`.
@@ -203,6 +250,21 @@ function Store:NextFreeIn(character, now)
     if not soonest or entry.freesAt < soonest then soonest = entry.freesAt end
   end
   return soonest and soonest - now or nil
+end
+
+-- The account's other characters that have an Entry at `now`, by name:
+-- { { character, count, nextFreeIn }, ... }. A character not among them has
+-- every Free Slot.
+function Store:Others(character, now)
+  local others = {}
+  for other in pairs(self.db.characters) do
+    local count = other ~= character and self:Count(other, now) or 0
+    if count > 0 then
+      others[#others + 1] = { character = other, count = count, nextFreeIn = self:NextFreeIn(other, now) }
+    end
+  end
+  table.sort(others, function(a, b) return a.character < b.character end)
+  return others
 end
 
 -- A time span in seconds as "12:34" (minutes and seconds, rounded up, so a
