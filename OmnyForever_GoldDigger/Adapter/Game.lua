@@ -200,3 +200,42 @@ function Game.ItemPrices(id)
   if type(vendor) ~= "number" then return { bind = bind }, "no number" end
   return { vendor = vendor, bind = bind }
 end
+
+-- The time `t` (seconds since 1970) as local date and time, "2026-12-09
+-- 21:14"; nil when the client cannot say.
+function Game.DateText(t)
+  if type(t) ~= "number" then return nil end
+  local ok, v = pcall(date, "%Y-%m-%d %H:%M", t)
+  if ok then return text(v) end
+end
+
+-- The icon of item `id` (the client knows it before the item is loaded); a
+-- question mark when it gives none.
+local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+function Game.ItemIcon(id)
+  if type(id) ~= "number" then return QUESTION_MARK end
+  -- WoW Forever has it under C_Item, older clients as a global.
+  for _, fn in ipairs({ C_Item and C_Item.GetItemIconByID or false, GetItemIcon or false }) do
+    if type(fn) == "function" then
+      local ok, icon = pcall(fn, id)
+      if ok and icon ~= nil and not Game.IsSecret(icon) then return icon end
+    end
+  end
+  return QUESTION_MARK
+end
+
+-- Shows the game's tooltip of the item `link` at `owner`; nothing when the
+-- client cannot.
+function Game.ShowItemTooltip(owner, link)
+  if type(link) ~= "string" or type(GameTooltip) ~= "table" then return end
+  pcall(function()
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+  end)
+end
+
+-- Hides the game's tooltip again.
+function Game.HideTooltip()
+  if type(GameTooltip) == "table" then pcall(function() GameTooltip:Hide() end) end
+end

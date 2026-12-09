@@ -214,3 +214,52 @@ H.test("the same item looted at the auction price and at the vendor price is hel
     { id = 14047, link = "[Runecloth]", count = 2, value = 800, source = "vendor" } })
   H.eq(Session.Haul(s), 6900)
 end)
+
+H.test("the Haul splits into money, vendor-valued items and auction-valued items", function()
+  local s = Session.Start(1000)
+  H.eq(Session.Split(s), { money = 0, vendor = 0, auction = 0 })
+  Session.AddMoney(s, 250)
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 3 }, { vendor = 400, auction = 1500, bind = 0 })
+  Session.AddItem(s, { id = 7074, link = "[Chipped Claw]", count = 2 }, { vendor = 7 })
+  Session.AddItem(s, { id = 16802, link = "[Arcanist Belt]", count = 1 }, { vendor = 2500, auction = 90000, bind = 1 })
+  Session.AddItem(s, { id = 8846, link = "[Gromsblood]", count = 5 }, nil) -- waits for its prices: in no part yet
+  H.eq(Session.Split(s), { money = 250, vendor = 2514, auction = 4500 })
+  H.eq(Session.Haul(s), 250 + 2514 + 4500, "the parts add up to the Haul")
+end)
+
+H.test("the item rows list the looted items, the most valuable first", function()
+  local s = Session.Start(1000)
+  H.eq(Session.ItemRows(s), {})
+  Session.AddItem(s, { id = 7074, link = "[Chipped Claw]", count = 2 }, { vendor = 7 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 3 }, { vendor = 400, auction = 1500, bind = 0 })
+  Session.AddItem(s, { id = 16802, link = "[Arcanist Belt]", count = 1 }, { vendor = 2500 })
+  H.eq(Session.ItemRows(s), {
+    { id = 14047, link = "[Runecloth]", count = 3, value = 4500, source = "auction" },
+    { id = 16802, link = "[Arcanist Belt]", count = 1, value = 2500, source = "vendor" },
+    { id = 7074, link = "[Chipped Claw]", count = 2, value = 14, source = "vendor" },
+  })
+  H.eq(s.items[1].id, 7074, "the Session keeps the order first looted")
+end)
+
+H.test("item rows of equal value keep the order first looted; an item waiting for its prices comes last", function()
+  local s = Session.Start(1000)
+  Session.AddItem(s, { id = 8846, link = "[Gromsblood]", count = 5 }, nil)
+  Session.AddItem(s, { id = 11078, link = "[Relic Coffer Key]", count = 1 }, { vendor = 0, bind = 4 })
+  Session.AddItem(s, { id = 1, link = "[A]", count = 1 }, { vendor = 50 })
+  Session.AddItem(s, { id = 2, link = "[B]", count = 1 }, { vendor = 50 })
+  Session.AddItem(s, { id = 3, link = "[C]", count = 1 }, { vendor = 50 })
+  local ids = {}
+  for i, row in ipairs(Session.ItemRows(s)) do ids[i] = row.id end
+  H.eq(ids, { 1, 2, 3, 11078, 8846 })
+  H.eq(Session.ItemRows(s)[5], { id = 8846, link = "[Gromsblood]", count = 5 }, "no value and no price source yet")
+end)
+
+H.test("the same item held at both price sources gives two rows", function()
+  local s = Session.Start(1000)
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 1 }, { vendor = 400 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400, auction = 1500, bind = 0 })
+  H.eq(Session.ItemRows(s), {
+    { id = 14047, link = "[Runecloth]", count = 2, value = 3000, source = "auction" },
+    { id = 14047, link = "[Runecloth]", count = 1, value = 400, source = "vendor" },
+  })
+end)

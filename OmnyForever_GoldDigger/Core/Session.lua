@@ -166,3 +166,31 @@ function Session.Return(s, afterLogout)
     s.leftAt = nil
   end
 end
+
+-- The Haul in its parts, in copper: { money, vendor (the Item Value of the
+-- items valued at their vendor price), auction (of those valued at their
+-- auction house price) }. An item waiting for its prices is in neither.
+function Session.Split(s)
+  local split = { money = s.money, vendor = 0, auction = 0 }
+  for _, e in ipairs(s.items) do
+    if e.source == "vendor" or e.source == "auction" then split[e.source] = split[e.source] + e.value end
+  end
+  return split
+end
+
+-- The looted items as rows for a list, the most valuable first: copies of
+-- the entries ({ id, link, count, value, source }). Rows of equal value keep
+-- the order first looted; an item waiting for its prices (no value) comes last.
+function Session.ItemRows(s)
+  local rows, order = {}, {}
+  for i, e in ipairs(s.items) do
+    local row = { id = e.id, link = e.link, count = e.count, value = e.value, source = e.source }
+    rows[i], order[row] = row, i
+  end
+  table.sort(rows, function(a, b)
+    local va, vb = a.value or -1, b.value or -1
+    if va ~= vb then return va > vb end
+    return order[a] < order[b]
+  end)
+  return rows
+end

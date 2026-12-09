@@ -145,3 +145,42 @@ H.test("stored items that are none are dropped, a Session stored before items we
   odd.items = 5
   H.eq(Session.Haul(Sessions.Open(sessions.db):Current("Hunty Bonk")), 0)
 end)
+
+-- A stopped Session of `character` in `zone`, from `start` to `stop`.
+local function stopped(sessions, character, zone, start, stop)
+  sessions:Start(character, zone, start)
+  return sessions:Stop(character, stop)
+end
+
+H.test("the saved Sessions are listed newest first, whichever character stopped them", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  local first = stopped(sessions, "Omny Bonk", "Felwood", 1000, 1100)
+  sessions:Start("Omny Bonk", "Winterspring", 2000)
+  local other = stopped(sessions, "Hunty Bonk", "Tanaris", 2500, 2600)
+  local last = sessions:Stop("Omny Bonk", 3000)
+  local newest = sessions:Newest()
+  H.eq({ #newest, newest[1] == last, newest[2] == other, newest[3] == first }, { 3, true, true, true })
+  H.eq({ newest[2].character, newest[2].zone }, { "Hunty Bonk", "Tanaris" })
+  H.eq(sessions:Saved()[1] == first, true, "the stored order is untouched")
+  H.eq(Sessions.Open({}):Newest(), {})
+end)
+
+H.test("a saved Session can be deleted; the others stay, across a reload", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  local first = stopped(sessions, "Omny Bonk", "Felwood", 1000, 1100)
+  local second = stopped(sessions, "Hunty Bonk", "Tanaris", 2000, 2100)
+  local third = stopped(sessions, "Omny Bonk", "Winterspring", 3000, 3100)
+  H.eq(sessions:Delete(second), true)
+  H.eq({ #sessions:Newest(), sessions:Newest()[1] == third, sessions:Newest()[2] == first }, { 2, true, true })
+  H.eq(sessions:Delete(second), false, "it is gone")
+  local again = Sessions.Open(db)
+  H.eq({ #again:Saved(), again:Saved()[1].zone, again:Saved()[2].zone }, { 2, "Felwood", "Winterspring" })
+end)
+
+H.test("only a saved Session can be deleted, not a character's current one", function()
+  local sessions = Sessions.Open({})
+  local current = sessions:Start("Omny Bonk", "Felwood", 1000)
+  H.eq({ sessions:Delete(current), sessions:Delete(nil), sessions:Current("Omny Bonk") == current }, { false, false, true })
+end)

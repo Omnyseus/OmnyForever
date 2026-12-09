@@ -2,7 +2,8 @@
 -- WoW API with fake loot messages, item info and (for a part) a fake
 -- Auctionator API and drives /gd, a Session
 -- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
--- stop), the Session window, the Module Tab, the Ledger (two characters over
+-- stop), the Session window, the Module Tab with the saved Sessions (list,
+-- open, scroll, delete), the Ledger (two characters over
 -- several days) and /gd debug. Catches wiring
 -- errors the pure tests cannot see.
 -- Run from the Module folder: luajit tests/smoke.lua
@@ -111,6 +112,7 @@ function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
 function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
 function Widget:SetText(text) self.text = text end
+function Widget:SetTexture(texture) self.texture = texture end
 function Widget:GetText() return self.text end
 function Widget:CreateTexture() return newWidget("Texture", self) end
 function Widget:CreateFontString() return newWidget("FontString", self) end
@@ -255,7 +257,8 @@ check(not windowShown(), "the Session window is hidden while no Session exists")
 -- /gd and the Module Tab.
 gd("")
 local hub = OmnyForeverHub
-check(hub and hub:IsShown() and has(visibleTexts(hub), "No Session") and has(visibleTexts(hub), "0 saved Sessions"),
+check(hub and hub:IsShown() and has(visibleTexts(hub), "No Session")
+  and has(visibleTexts(hub), "No saved Sessions yet. Stop a Session and it is listed here."),
   "/gd opens the Hub on the GoldDigger tab: no Session, none saved")
 local function hubButton(text)
   for _, w in ipairs(widgets) do
@@ -574,6 +577,144 @@ runTimers()
 check(kept("Cid Bonk").first == 70000 and kept("Cid Bonk").days[firstDay + 11] == 70000,
   "the gold is read once more a moment later and recorded then")
 
+-- The saved Sessions in the tab: newest first, of every character.
+relog(0, "Hunty Bonk")
+local huntyStart = current().startedAt
+gd("resume")
+lootItem(20520, 1, "Dunkle Rune") -- the client does not know it: it waits for its prices
+wallClock = wallClock + 600
+gd("stop")
+check(#GoldDiggerDB.saved == 4 and GoldDiggerDB.saved[4].character == "Hunty Bonk", "the second character stops its Session: four are saved")
+gd("")
+hub = OmnyForeverHub
+local function plain(text)
+  return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"))
+end
+-- The visible rows of the list that have the field `field` ("detail": a
+-- Session's row, "count": an item's row), top to bottom, and a row's texts.
+local function listRows(field)
+  local rows = {}
+  for _, w in ipairs(widgets) do
+    if rawget(w, field) ~= nil and w.kind ~= "FontString" and w:IsVisible() and isInside(w, hub) then rows[#rows + 1] = w end
+  end
+  return rows
+end
+local function rowText(row)
+  local texts = visibleTexts(row)
+  for i, text in ipairs(texts) do texts[i] = plain(text) end
+  return table.concat(texts, " | ")
+end
+local function hubTexts()
+  local texts = visibleTexts(hub)
+  for i, text in ipairs(texts) do texts[i] = plain(text) end
+  return texts
+end
+local function dateOf(t) return os.date("%Y-%m-%d %H:%M", t) end
+local sessionRows = listRows("detail")
+check(#sessionRows == 4 and has(hubTexts(), "4 saved Sessions") and not has(hubTexts(), "No saved Sessions yet"),
+  "the tab lists the four saved Sessions")
+check(rowText(sessionRows[1]) == "+ | Tanaris | Hunty Bonk, " .. dateOf(huntyStart) .. ", Time 10:00 | Haul 70c | Rate 4s 20c / h | x",
+  "the newest is on top, the second character's, with its name: zone, character, date, running time, Haul, Rate")
+check(rowText(sessionRows[4]) == "+ | Felwood | Omny Bonk, " .. dateOf(1765270800) .. ", Time 32:00 | Haul 1g 36s 7c | Rate 2g 55s 13c / h | x",
+  "the oldest is at the bottom")
+check(#listRows("count") == 0, "no Session is open at first")
+
+-- A click opens a Session: its split and its items, the most valuable first.
+_G.C_Item = { GetItemIconByID = function(id) return "icon:" .. id end }
+sessionRows[4]:Click()
+-- The parts of the open Session's Haul, as the tab shows them.
+local function partsText()
+  local texts = {}
+  for i, row in ipairs(listRows("part")) do texts[i] = rowText(row) end
+  return table.concat(texts, ", ")
+end
+check(partsText() == "Money | 1g 3s, Vendor-valued items | 33s 7c, Auction-valued items | 0c",
+  "an opened Session shows its Haul split into money, vendor-valued and auction-valued items")
+local itemRows = listRows("count")
+check(#itemRows == 6 and rowText(itemRows[1]) == "[Runenstoff] | x6 | vendor | 24s"
+  and rowText(itemRows[2]) == "[Gromsblut] | x2 | vendor | 5s" and rowText(itemRows[5]) == "[Angeschlagene Klaue] | x1 | vendor | 7c"
+  and rowText(itemRows[6]) == "[Reliktkastenschl\195\188ssel] | x1 | vendor | 0c",
+  "and its items: name, count, price source, Item Value, sorted by value")
+check(itemRows[1].icon.icon.texture == "icon:14047", "each item row has the item's icon")
+local tooltipLink
+GameTooltip.SetHyperlink = function(_, link) tooltipLink = link end
+itemRows[1].scripts.OnEnter(itemRows[1])
+check(tooltipLink == itemLink(14047), "the mouse over an item row shows the item's tooltip")
+check(rowText(sessionRows[4]):sub(1, 1) == "-", "the open Session's row is marked")
+sessionRows[4]:Click()
+check(#listRows("count") == 0 and rowText(sessionRows[4]):sub(1, 1) == "+", "a second click closes it")
+sessionRows[1]:Click()
+itemRows = listRows("count")
+check(#itemRows == 1 and rowText(itemRows[1]) == "[Dunkle Rune] | x1 | not valued yet | ?"
+  and partsText() == "Money | 70c, Vendor-valued items | 0c, Auction-valued items | 0c",
+  "an item the client did not know is listed as not valued yet")
+itemLoaded(20520, { name = "Dunkle Rune", quality = 1, sellPrice = 50 })
+check(rowText(listRows("count")[1]) == "[Dunkle Rune] | x1 | vendor | 50c" and rowText(sessionRows[1]):find("Haul 1s 20c", 1, true) ~= nil,
+  "and valued in the saved Session once the client knows it")
+
+-- The Session with items at both price sources is longer than the list: the mouse wheel scrolls.
+sessionRows[2]:Click()
+itemRows = listRows("count")
+check(#itemRows == 9 and rowText(itemRows[1]) == "[Lebende Essenz] | x2 | auction | 8g",
+  "opening another Session closes the first")
+check(partsText() == "Money | 0c, Vendor-valued items | 42s 7c, Auction-valued items | 8g 50s 30c"
+  and rowText(itemRows[2]) == "[Runenstoff] | x3 | auction | 50s" and rowText(itemRows[3]) == "[Arkanistengurt] | x1 | vendor | 25s"
+  and rowText(itemRows[5]) == "[Runenstoff] | x1 | vendor | 4s" and rowText(itemRows[7]) == "[Angeschlagene Klaue] | x1 | auction | 30c"
+  and rowText(itemRows[8]) == "[Angeschlagene Klaue] | x1 | vendor | 7c",
+  "the same item at both price sources has two rows; the split adds each to its part")
+check(has(hubTexts(), "4 saved Sessions  -  scroll for more"), "a list longer than the page says so")
+local list
+for _, w in ipairs(widgets) do if rawget(w, "list") and isInside(w, hub) then list = w.list end end
+list.scripts.OnMouseWheel(list, -1)
+check(#listRows("detail") == 2 and #listRows("count") == 9 and rowText(listRows("detail")[2]):find("Felwood", 1, true) ~= nil,
+  "the mouse wheel scrolls the list down, as far as the last row")
+itemRows = listRows("count")
+itemRows[1].scripts.OnMouseWheel(itemRows[1], -1)
+check(#listRows("detail") == 2 and #listRows("count") == 9, "at the end it scrolls no further")
+itemRows[1].scripts.OnMouseWheel(itemRows[1], 1)
+check(#listRows("detail") == 3 and rowText(listRows("detail")[1]):find("Hunty Bonk", 1, true) ~= nil, "and back up, over a row too")
+
+-- Scrolled down, another Session is opened: the clicked row stays in view,
+-- though the long one above it closes.
+list.scripts.OnMouseWheel(list, -1)
+listRows("detail")[1]:Click() -- the empty one, the long one's row is scrolled away
+sessionRows = listRows("detail")
+check(#sessionRows == 4 and rowText(sessionRows[3]):sub(1, 1) == "-" and partsText():find("No items looted.", 1, true) ~= nil
+  and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
+  "opening a Session while scrolled keeps it in view; one without items says so")
+sessionRows[2]:Click()
+check(#listRows("count") == 9, "the long one is open again")
+
+-- Delete: asks first.
+local confirm
+for _, w in ipairs(widgets) do if rawget(w, "confirm") and isInside(w, hub) then confirm = w.confirm end end
+check(not confirm:IsVisible(), "no question before a delete is asked for")
+sessionRows = listRows("detail")
+sessionRows[3].delete:Click()
+check(confirm:IsVisible() and has(hubTexts(), "Delete this saved Session?") and #GoldDiggerDB.saved == 4
+  and plain(confirm.note.text):find("Tanaris: Omny Bonk, .-, Time 0:00, Haul 0c") ~= nil,
+  "the x of a row asks before deleting, naming the Session")
+confirm.cancel:Click()
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 4 and #listRows("detail") == 3, "Cancel deletes nothing")
+sessionRows[3].delete:Click()
+confirm.delete:Click()
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 3 and #listRows("detail") == 3 and has(hubTexts(), "3 saved Sessions")
+  and GoldDiggerDB.saved[1].zone == "Felwood" and #GoldDiggerDB.saved[2].items == 9 and GoldDiggerDB.saved[3].character == "Hunty Bonk",
+  "Delete deletes that Session and no other")
+check(#listRows("count") == 9, "the open Session stays open")
+listRows("detail")[2].delete:Click()
+confirm.delete:Click()
+check(#GoldDiggerDB.saved == 2 and #listRows("detail") == 2 and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
+  "deleting the open Session takes its items from the list")
+reload()
+gd("")
+hub = OmnyForeverHub
+sessionRows = listRows("detail")
+check(#sessionRows == 2 and rowText(sessionRows[1]):find("Hunty Bonk", 1, true) ~= nil
+  and rowText(sessionRows[2]):find("Felwood | Omny Bonk", 1, true) ~= nil and #listRows("count") == 0,
+  "after a /reload the list shows what is left, closed")
+_G.C_Item = nil
+
 -- A client that gives no name, and broken saved variables.
 leave()
 GoldDiggerDB = "broken"
@@ -593,5 +734,10 @@ setGold(6)
 tick(1)
 check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("Today | - | 7 days | -", 1, true) ~= nil,
   "a client without a date records nothing and shows no change, without an error")
+
+gd("stop")
+gd("")
+check(rowText(listRows("detail")[1]):find("Tanaris | ?, no date, Time 0:00", 1, true) ~= nil,
+  "a Session saved without a character name on a client without a date is listed all the same")
 
 io.write("\nsmoke passed\n")

@@ -41,6 +41,16 @@ function App.Saved()
   return sessions and sessions:Saved() or {}
 end
 
+-- The same, newest first: the tab's list.
+function App.Newest()
+  return sessions and sessions:Newest() or {}
+end
+
+-- Deletes the saved Session `session` (one of App.Newest), for good.
+function App.Delete(session)
+  if sessions and sessions:Delete(session) then refresh() end
+end
+
 function App.Start()
   if not sessions then return end
   local zone = ns.Game.Zone()

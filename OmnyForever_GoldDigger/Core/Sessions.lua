@@ -146,3 +146,22 @@ end
 function Sessions:Saved()
   return self.db.saved
 end
+
+-- The stopped Sessions, newest first (the one stopped last on top), as a new list.
+function Sessions:Newest()
+  local list, saved = {}, self.db.saved
+  for i = #saved, 1, -1 do list[#list + 1] = saved[i] end
+  return list
+end
+
+-- Deletes the saved Session `session` (the table itself, as Saved and Newest
+-- give it); returns whether it was one.
+function Sessions:Delete(session)
+  for i, s in ipairs(self.db.saved) do
+    if s == session then
+      table.remove(self.db.saved, i)
+      return true
+    end
+  end
+  return false
+end
