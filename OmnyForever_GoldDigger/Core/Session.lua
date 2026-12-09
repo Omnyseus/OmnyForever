@@ -1,9 +1,11 @@
 -- GoldDigger: one Session (pure). A plain table, kept in GoldDiggerDB as it
 -- is: its state ("running", "paused", "stopped"), its character and zone,
--- and the money looted (copper). Its running time, Haul and Rate are computed
--- from it. Every time is seconds since 1970 (the wall clock), so that a
+-- the money looted (copper) and the items looted. Its running time, Haul and
+-- Rate are computed from it. Every time is seconds since 1970 (the wall clock), so that a
 -- Session survives a reload and a logout.
 local _, ns = ...
+
+local ItemValue = ns.ItemValue
 
 local Session = {}
 ns.Session = Session
@@ -16,6 +18,10 @@ function Session.Start(now, info)
     banked = 0, -- running time before the current stretch
     resumedAt = now, -- start of the current stretch (while running)
     money = 0,
+    -- The looted items, one entry per item ID and price source, in the order
+    -- first looted: { id, link, count, value (copper), source ("vendor") }.
+    -- An entry without value and source waits for the item's prices.
+    items = {},
   }
 end
 
@@ -60,9 +66,79 @@ function Session.AddMoney(s, copper)
   return true
 end
 
--- The Haul in copper (this far: the looted money).
+-- The entry of item `id` valued at price source `source` (nil: the one
+-- waiting for its prices), nil when there is none.
+local function entry(s, id, source)
+  for _, e in ipairs(s.items) do
+    if e.id == id and e.source == source then return e end
+  end
+end
+
+-- Adds `count` of an item, worth `value` at price source `source` (both nil:
+-- its prices are not known yet), to its entry or as a new one.
+local function hold(s, id, link, count, value, source)
+  local e = entry(s, id, source)
+  if not e then
+    s.items[#s.items + 1] = { id = id, link = link, count = count, value = value, source = source }
+    return
+  end
+  e.count = e.count + count
+  if value then e.value = e.value + value end
+end
+
+-- A looted item ({ id, link, count }) counts while the Session runs, with
+-- the Item Value its `prices` give (Core/ItemValue.lua), fixed here. `prices`
+-- nil: the client does not know the item yet; it is held without a value
+-- until Session.Value gives one.
+function Session.AddItem(s, item, prices)
+  if s.state ~= "running" or type(item) ~= "table" or type(item.id) ~= "number"
+    or type(item.count) ~= "number" or item.count <= 0 then return false end
+  if prices then
+    hold(s, item.id, item.link, item.count, ItemValue.Of(prices, item.count))
+  else
+    hold(s, item.id, item.link, item.count)
+  end
+  return true
+end
+
+-- The prices of item `id` are known now: what the Session holds of it
+-- without a value gets its Item Value, whatever the Session's state (the
+-- item was looted while it ran). Returns whether anything waited for it.
+function Session.Value(s, id, prices)
+  local waiting = prices and entry(s, id, nil)
+  if not waiting then return false end
+  local value, source = ItemValue.Of(prices, waiting.count)
+  local valued = entry(s, id, source)
+  if not valued then
+    waiting.value, waiting.source = value, source -- in place: the list keeps the order first looted
+    return true
+  end
+  valued.count, valued.value = valued.count + waiting.count, valued.value + value
+  for i, e in ipairs(s.items) do
+    if e == waiting then table.remove(s.items, i); break end
+  end
+  return true
+end
+
+-- The IDs of the items held without a value, as { [id] = true }.
+function Session.Pending(s)
+  local ids = {}
+  for _, e in ipairs(s.items) do
+    if e.source == nil then ids[e.id] = true end
+  end
+  return ids
+end
+
+-- The Item Value of every looted item together, in copper.
+function Session.ItemsValue(s)
+  local total = 0
+  for _, e in ipairs(s.items) do total = total + (e.value or 0) end
+  return total
+end
+
+-- The Haul in copper: the looted money plus the Item Value of every looted item.
 function Session.Haul(s)
-  return s.money
+  return s.money + Session.ItemsValue(s)
 end
 
 -- The Rate: the Haul per hour of running time, in copper; 0 before any time has passed.

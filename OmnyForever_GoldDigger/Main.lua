@@ -1,5 +1,5 @@
--- GoldDigger: wiring. GoldDiggerDB, the loot events, the Session and its
--- window, the Ledger, /gd.
+-- GoldDigger: wiring. GoldDiggerDB, the loot events (money and items), the
+-- Session and its window, the Ledger, /gd.
 local _, ns = ...
 
 local App = {}
@@ -123,9 +123,9 @@ end
 
 -- What arrived since load, for /gd debug: per event its count, its last
 -- arguments and whether any of them was secret; the last money message and
--- what it was read as.
+-- the last item message of the player's own and what each was read as.
 local seen = {}
-local lastMoney
+local lastMoney, lastItem
 
 local function note(event, ...)
   local parts, secret = {}, false
@@ -138,6 +138,55 @@ local function note(event, ...)
   seen[event] = s
 end
 
+-- Looted items -----------------------------------------------------------------
+
+-- The IDs of the items some Session holds without a value, because the
+-- client did not know the item when it was looted: { [id] = true }.
+local waiting = {}
+
+-- Values what the Sessions hold of item `id` without a value, if the client
+-- knows the item by now (asking makes it load it). An item the client never
+-- comes to know keeps waiting, at 0, and is asked for again at every load.
+local function valueWaiting(id)
+  if not (sessions and waiting[id]) then return end
+  local prices = ns.Game.ItemPrices(id)
+  if not prices then return end
+  waiting[id] = nil
+  if sessions:Value(id, prices) then refresh() end
+end
+
+-- An item message arrived. Counted is the player's own loot only ("loot":
+-- enemies, chests, herbs, ore, skinning), in a running Session; not what the
+-- client calls pushed (quest rewards, bought items) or created (crafted).
+-- Returns what was read and done, for /gd debug: { kind, link, id, count,
+-- value, source, noPrice (why the client gave no vendor price), counted,
+-- why (it was not counted) }; nil when the message is no item of the
+-- player's own.
+local function lootItem(message)
+  local read = ns.Game.LootedItem(message)
+  if not read then return nil end
+  local prices, noPrice
+  if read.id then
+    prices, noPrice = ns.Game.ItemPrices(read.id)
+    if prices then read.value, read.source = ns.ItemValue.Of(prices, read.count) end
+  end
+  read.noPrice = noPrice
+  local s = App.Session()
+  if read.kind ~= "loot" then read.why = "no loot (" .. tostring(read.kind) .. ")"
+  elseif not read.id then read.why = "no item ID in the message"
+  elseif not s then read.why = "no Session"
+  elseif s.state ~= "running" then read.why = "Session " .. s.state
+  elseif not sessions:AddItem(character, read, prices) then read.why = "no count"
+  else
+    read.counted = true
+    -- The client knows the item now: also value what waited of it (a client
+    -- that never sends ITEM_INFO_EVENT).
+    if prices then valueWaiting(read.id) else waiting[read.id] = true end
+    refresh()
+  end
+  return read
+end
+
 -- Per account: the Sessions (Core/Sessions.lua), the Ledger (Core/Ledger.lua)
 -- and the window's position (UI/SessionWindow.lua). Opened once, at the first event of a load.
 local function open()
@@ -146,10 +195,14 @@ local function open()
   sessions = ns.Sessions.Open(GoldDiggerDB)
   ledger = ns.Ledger.Open(GoldDiggerDB)
   character = ns.Game.Character() or "?"
+  -- Items looted before the client knew them: ask again.
+  waiting = sessions:Pending()
+  for id in pairs(waiting) do valueWaiting(id) end
 end
 
 local frame = CreateFrame("Frame")
 local registered = ns.Game.Watch(frame)
+local itemInfoRegistered = ns.Game.Register(frame, ns.Game.ITEM_INFO_EVENT)
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_LOGOUT")
@@ -180,8 +233,16 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if sessions then sessions:Leave(character, ns.Game.Now()) end
     return
   end
+  if event == ns.Game.ITEM_INFO_EVENT then
+    local id = ...
+    if not ns.Game.IsSecret(id) then valueWaiting(id) end
+    return
+  end
   note(event, ...)
-  if event == ns.Game.MONEY_EVENT then
+  if event == ns.Game.ITEM_EVENT then
+    local message = ...
+    lastItem = lootItem(message) or lastItem -- other players' loot arrives here too
+  elseif event == ns.Game.MONEY_EVENT then
     local message = ...
     local copper = ns.Game.LootedMoney(message)
     local counted = copper ~= nil and sessions ~= nil and sessions:AddMoney(character, copper)
@@ -195,6 +256,17 @@ end)
 -- /gd debug ---------------------------------------------------------------------
 
 local SESSION_FIELDS = { "state", "character", "zone", "startedAt", "banked", "resumedAt", "leftAt", "stoppedAt", "money" }
+
+-- What the last item message was read as.
+local function lastItemLine()
+  if not lastItem then return "none read as an item of the player's own yet" end
+  local value = lastItem.value and string.format("value %s (%s)", ns.Format.Money(lastItem.value), lastItem.source)
+    or lastItem.id and ("value unknown (" .. tostring(lastItem.noPrice) .. ")") or "no value"
+  if lastItem.value and lastItem.noPrice then value = value .. ", no vendor price (" .. lastItem.noPrice .. ")" end
+  return string.format("%s x%d, item %s, %s, %s, %s", lastItem.link, lastItem.count, tostring(lastItem.id), lastItem.kind,
+    value, lastItem.counted and (lastItem.value and "counted" or "counted, valued once the client knows the item")
+      or ("not counted: " .. lastItem.why))
+end
 
 local function debugDump()
   App.Print("debug")
@@ -211,6 +283,15 @@ local function debugDump()
   print("  last money message = " .. (lastMoney and string.format("%s, %s",
     lastMoney.copper and (lastMoney.copper .. " copper") or "not read as the player's own money",
     lastMoney.counted and "counted" or "not counted") or "none yet"))
+  local itemTexts = {}
+  for i, t in ipairs(ns.Game.LootTexts()) do itemTexts[i] = t.kind .. ": " .. t.text end
+  print("  item texts = " .. table.concat(itemTexts, " | "))
+  print("  last own item message = " .. lastItemLine())
+  local ids = {}
+  for id in pairs(waiting) do ids[#ids + 1] = tostring(id) end
+  table.sort(ids)
+  print(string.format("  %s = %s, items waiting for their prices = %s", ns.Game.ITEM_INFO_EVENT,
+    itemInfoRegistered and "registered" or "NOT REGISTERED", #ids > 0 and table.concat(ids, ", ") or "none"))
   local s = App.Session()
   if s then
     local parts = {}
@@ -218,6 +299,7 @@ local function debugDump()
       if s[field] ~= nil then parts[#parts + 1] = field .. "=" .. tostring(s[field]) end
     end
     print("  Session = " .. table.concat(parts, ", "))
+    print(string.format("    items = %d (value %s)", #s.items, ns.Format.Money(ns.Session.ItemsValue(s))))
     print("    " .. summary(s))
   else
     print("  Session = none")

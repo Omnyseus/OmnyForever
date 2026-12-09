@@ -103,3 +103,45 @@ H.test("a stored Session that is not one is dropped", function()
     { nil, nil, true })
   H.eq({ #sessions:Saved(), sessions:Saved()[1] == good }, { 1, true })
 end)
+
+H.test("a looted item goes to the character's current Session", function()
+  local sessions = Sessions.Open({})
+  local cloth = { id = 14047, link = "[Runecloth]", count = 3 }
+  H.eq(sessions:AddItem("Omny Bonk", cloth, { vendor = 400 }), false, "nothing without a Session")
+  local s = sessions:Start("Omny Bonk", "Felwood", 1000)
+  sessions:Start("Hunty Bonk", "Tanaris", 1000)
+  H.eq({ sessions:AddItem("Omny Bonk", cloth, { vendor = 400 }), Session.Haul(s) }, { true, 1200 })
+  H.eq(Session.Haul(sessions:Current("Hunty Bonk")), 0)
+  sessions:Pause("Omny Bonk", 1060)
+  H.eq({ sessions:AddItem("Omny Bonk", cloth, { vendor = 400 }), Session.Haul(s) }, { false, 1200 })
+end)
+
+H.test("an item's prices, once known, value it in every Session that waits for them, across a reload", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  local cloth = { id = 14047, link = "[Runecloth]", count = 3 }
+  sessions:Start("Omny Bonk", "Felwood", 1000)
+  sessions:AddItem("Omny Bonk", cloth, nil)
+  local stopped = sessions:Stop("Omny Bonk", 1100)
+  local s = sessions:Start("Omny Bonk", "Felwood", 2000)
+  sessions:AddItem("Omny Bonk", cloth, nil)
+  sessions:AddItem("Omny Bonk", { id = 7074, link = "[Chipped Claw]", count = 1 }, nil)
+  local again = Sessions.Open(db)
+  H.eq(again:Pending(), { [14047] = true, [7074] = true })
+  H.eq(again:Value(14047, { vendor = 400 }), true)
+  H.eq({ Session.Haul(stopped), Session.Haul(s), again:Pending() }, { 1200, 1200, { [7074] = true } })
+  H.eq(again:Value(14047, { vendor = 400 }), false)
+end)
+
+H.test("stored items that are none are dropped, a Session stored before items were counted has none", function()
+  local old = { state = "paused", banked = 60, money = 300 }
+  local odd = Session.Start(1000, { character = "Hunty Bonk" })
+  odd.items = { "x", { id = 14047, count = 2, value = 800, source = "vendor" }, { id = "14047", count = 2 }, { id = 14047, count = 0 },
+    { id = 7074, count = 1, value = "much" }, { id = 7074, count = 1 } }
+  local sessions = Sessions.Open({ current = { ["Omny Bonk"] = old, ["Hunty Bonk"] = odd } })
+  H.eq(old.items, {})
+  H.eq(odd.items, { { id = 14047, count = 2, value = 800, source = "vendor" }, { id = 7074, count = 1 } })
+  H.eq(Session.Haul(odd), 800)
+  odd.items = 5
+  H.eq(Session.Haul(Sessions.Open(sessions.db):Current("Hunty Bonk")), 0)
+end)

@@ -120,3 +120,87 @@ H.test("a running Session found after a logout it never saw (a crash) is paused 
   Session.Return(s, true)
   H.eq({ s.state, Session.RunningTime(s, 90000) }, { "paused", 0 })
 end)
+
+-- Looted items --------------------------------------------------------------------
+
+local CLOTH = { id = 14047, link = "[Runecloth]", count = 3 }
+local CLAW = { id = 7074, link = "[Chipped Claw]", count = 1 }
+
+H.test("a looted item is held with its ID, link, count, Item Value and price source", function()
+  local s = started(1000)
+  H.eq(Session.AddItem(s, CLOTH, { vendor = 400 }), true)
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 3, value = 1200, source = "vendor" } })
+end)
+
+H.test("the Haul is the looted money plus the Item Value of every looted item", function()
+  local s = started(1000)
+  Session.AddMoney(s, 250)
+  Session.AddItem(s, CLOTH, { vendor = 400 })
+  Session.AddItem(s, CLAW, { vendor = 7 })
+  H.eq({ Session.ItemsValue(s), Session.Haul(s) }, { 1207, 1457 })
+  H.eq(Session.Rate(s, 1000 + 1800), 2914)
+end)
+
+H.test("the same item looted again adds to its count and value", function()
+  local s = started(1000)
+  Session.AddItem(s, CLOTH, { vendor = 400 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400 })
+  Session.AddItem(s, CLAW, { vendor = 7 })
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 5, value = 2000, source = "vendor" },
+    { id = 7074, link = "[Chipped Claw]", count = 1, value = 7, source = "vendor" } })
+end)
+
+H.test("an item without a vendor price is held with the value 0", function()
+  local s = started(1000)
+  H.eq(Session.AddItem(s, CLAW, {}), true)
+  H.eq({ s.items[1].value, s.items[1].source, Session.Haul(s) }, { 0, "vendor", 0 })
+end)
+
+H.test("items count in a running Session only", function()
+  local s = started(1000)
+  Session.Pause(s, 1060)
+  H.eq(Session.AddItem(s, CLOTH, { vendor = 400 }), false)
+  Session.Stop(s, 1100)
+  H.eq(Session.AddItem(s, CLOTH, { vendor = 400 }), false)
+  H.eq({ #s.items, Session.Haul(s) }, { 0, 0 })
+end)
+
+H.test("what is no item (no ID, no positive count) is not counted", function()
+  local s = started(1000)
+  H.eq({ Session.AddItem(s, { link = "[Runecloth]", count = 2 }, { vendor = 400 }),
+    Session.AddItem(s, { id = 14047, count = 0 }, { vendor = 400 }), Session.AddItem(s, nil, { vendor = 400 }) },
+    { false, false, false })
+  H.eq(#s.items, 0)
+end)
+
+H.test("an item whose prices are not known yet is held without a value and valued once they are", function()
+  local s = started(1000)
+  H.eq(Session.AddItem(s, CLOTH, nil), true)
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, nil)
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 5 } })
+  H.eq({ Session.Haul(s), Session.Pending(s) }, { 0, { [14047] = true } })
+  H.eq(Session.Value(s, 7074, { vendor = 7 }), false, "another item's prices change nothing")
+  H.eq(Session.Value(s, 14047, { vendor = 400 }), true)
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 5, value = 2000, source = "vendor" } })
+  H.eq({ Session.Haul(s), Session.Pending(s) }, { 2000, {} })
+  H.eq(Session.Value(s, 14047, { vendor = 999 }), false, "an Item Value is fixed once it is known")
+  H.eq(Session.Haul(s), 2000)
+end)
+
+H.test("an item valued later keeps its place among the items, in the order first looted", function()
+  local s = started(1000)
+  Session.AddItem(s, CLOTH, nil)
+  Session.AddItem(s, CLAW, { vendor = 7 })
+  Session.Value(s, 14047, { vendor = 400 })
+  H.eq({ s.items[1].id, s.items[1].value, s.items[2].id }, { 14047, 1200, 7074 })
+end)
+
+H.test("an item valued later joins what was already valued of it", function()
+  local s = started(1000)
+  Session.AddItem(s, CLOTH, nil)
+  Session.AddItem(s, CLOTH, { vendor = 400 })
+  H.eq(#s.items, 2)
+  Session.Pause(s, 1060)
+  H.eq(Session.Value(s, 14047, { vendor = 400 }), true, "also while the Session is paused: the item was looted while it ran")
+  H.eq(s.items, { { id = 14047, link = "[Runecloth]", count = 6, value = 2400, source = "vendor" } })
+end)

@@ -1,6 +1,6 @@
 -- GoldDigger: everything it needs from the client: the clock and the
--- calendar day, the player's character, zone and gold, and the loot events
--- with the money in them. Every call
+-- calendar day, the player's character, zone and gold, the loot events
+-- with the money and the items in them, and an item's prices. Every call
 -- is guarded: a function may be missing on WoW Forever, an event may not
 -- exist (registering it would error) and a value may be secret
 -- (issecretvalue).
@@ -12,12 +12,22 @@ ns.Game = Game
 -- The event that carries the player's looted money.
 Game.MONEY_EVENT = "CHAT_MSG_MONEY"
 
+-- The event that carries the player's looted items. Unverified on Forever:
+-- if it sends them another way, this and Game.LootedItem are what changes.
+Game.ITEM_EVENT = "CHAT_MSG_LOOT"
+
+-- The event that says the client now knows an item it was asked about
+-- (arguments: item ID, success). Not in Game.EVENTS: it fires for every item
+-- any AddOn asks about, and is registered on its own (Game.Register).
+Game.ITEM_INFO_EVENT = "GET_ITEM_INFO_RECEIVED"
+
 -- The event that says the player's gold changed (for the Ledger).
 Game.GOLD_EVENT = "PLAYER_MONEY"
 
--- The events the Module listens to. MONEY_EVENT is counted and GOLD_EVENT
--- has the Ledger read the gold; the others are only watched for /gd debug, to see in game what the client sends for
--- looted items (existence on Forever not certain for all).
+-- The events the Module listens to. MONEY_EVENT and ITEM_EVENT are counted
+-- and GOLD_EVENT has the Ledger read the gold; the others are only watched
+-- for /gd debug, to see in game what the client sends for looted items
+-- (existence on Forever not certain for all).
 Game.EVENTS = {
   "CHAT_MSG_MONEY", "CHAT_MSG_LOOT", "CHAT_MSG_CURRENCY", "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED",
   "LOOT_CLOSED", "PLAYER_MONEY",
@@ -35,6 +45,21 @@ local OWN_TEXTS = {
 local COIN_TEXTS = {
   gold = { "GOLD_AMOUNT", "%d Gold" }, silver = { "SILVER_AMOUNT", "%d Silver" },
   copper = { "COPPER_AMOUNT", "%d Copper" },
+}
+
+-- The client's texts the item message is read with (Core/LootText.lua):
+-- what the text means, the global's name and what it says on an English
+-- client. Only "loot" is counted (Main.lua): "pushed" is what the client
+-- says for an item handed to the player (a quest reward, a bought item) and
+-- "created" for a crafted one, both left out of the Haul; they are read so
+-- that /gd debug can say why a message was not counted.
+local ITEM_TEXTS = {
+  { "loot", "LOOT_ITEM_SELF", "You receive loot: %s." },
+  { "loot", "LOOT_ITEM_SELF_MULTIPLE", "You receive loot: %sx%d." },
+  { "pushed", "LOOT_ITEM_PUSHED_SELF", "You receive item: %s." },
+  { "pushed", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "You receive item: %sx%d." },
+  { "created", "LOOT_ITEM_CREATED_SELF", "You create: %s." },
+  { "created", "LOOT_ITEM_CREATED_SELF_MULTIPLE", "You create: %sx%d." },
 }
 
 -- Whether the client hides v from AddOns.
@@ -102,18 +127,22 @@ function Game.Zone()
   return callText("GetRealZoneText") or callText("GetZoneText")
 end
 
+-- Registers `event` on `frame` when this client knows it; returns whether it did.
+function Game.Register(frame, event)
+  local isValid = C_EventUtils and C_EventUtils.IsEventValid
+  if type(isValid) == "function" then
+    local ok, valid = pcall(isValid, event)
+    if ok and valid ~= true then return false end
+  end
+  return (pcall(frame.RegisterEvent, frame, event))
+end
+
 -- Registers every event of Game.EVENTS this client knows on `frame`; returns
 -- { [event] = true } for those registered.
 function Game.Watch(frame)
-  local isValid = C_EventUtils and C_EventUtils.IsEventValid
   local registered = {}
   for _, event in ipairs(Game.EVENTS) do
-    local known = true
-    if type(isValid) == "function" then
-      local ok, valid = pcall(isValid, event)
-      known = not ok or valid == true
-    end
-    if known and pcall(frame.RegisterEvent, frame, event) then registered[event] = true end
+    if Game.Register(frame, event) then registered[event] = true end
   end
   return registered
 end
@@ -132,4 +161,38 @@ end
 function Game.LootedMoney(message)
   local m = text(message)
   if m then return ns.MoneyText.Copper(m, Game.MoneyTexts()) end
+end
+
+-- The texts the item message is read with, in the client's language:
+-- { { kind, text }, ... } (Core/LootText.lua).
+function Game.LootTexts()
+  local texts = {}
+  for i, t in ipairs(ITEM_TEXTS) do texts[i] = { kind = t[1], text = text(_G[t[2]]) or t[3] } end
+  return texts
+end
+
+-- What an ITEM_EVENT message says of the player's own item: { kind, link,
+-- id, count } (Core/LootText.lua); nil when the message is secret or not
+-- about an item of the player's own.
+function Game.LootedItem(message)
+  local m = text(message)
+  if m then return ns.LootText.Read(m, Game.LootTexts()) end
+end
+
+-- The prices of item `id` for Core/ItemValue.lua: { vendor = what a vendor
+-- pays for one, in copper }; {} when the client has no way to say or gives
+-- no price ("missing", "no number"): the item is worth 0 for good. nil when
+-- it may say later: it does not know the item yet (asking makes it load;
+-- ITEM_INFO_EVENT says when), the call failed or the price is secret ("not
+-- loaded", "error", "secret"). Second result: that reason.
+function Game.ItemPrices(id)
+  local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if type(info) ~= "function" then return {}, "missing" end
+  local results = { pcall(info, id) }
+  if not results[1] then return nil, "error" end
+  local name, vendor = results[2], results[12] -- GetItemInfo's 1st and 11th result
+  if not Game.IsSecret(name) and name == nil then return nil, "not loaded" end
+  if Game.IsSecret(vendor) then return nil, "secret" end
+  if type(vendor) ~= "number" then return {}, "no number" end
+  return { vendor = vendor }
 end

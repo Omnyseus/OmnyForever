@@ -12,13 +12,10 @@ ns.MoneyText = MoneyText
 local COPPER_PER = { gold = 10000, silver = 100, copper = 1 }
 local NUMBER = "(%d[%d%.,]*)" -- with thousands separators
 
--- A Lua pattern for a client text: everything literal, its one placeholder
--- (%s, %d, %1$s, %1$d) replaced by `capture`. nil for no text.
+-- A Lua pattern for a client text with one placeholder (%s or %d), which
+-- becomes `capture`. nil for no text.
 local function pattern(text, capture)
-  if type(text) ~= "string" then return nil end
-  local marked = text:gsub("%%%d*%$?[sd]", "\0")
-  local escaped = marked:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
-  return (escaped:gsub("%z", function() return capture end))
+  return (ns.ClientText.Pattern(text, { s = capture, d = capture }))
 end
 
 -- The amount part of an own-money message, nil for any other message. A text

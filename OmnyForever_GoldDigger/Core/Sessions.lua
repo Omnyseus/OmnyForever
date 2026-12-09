@@ -19,17 +19,37 @@ local function isSession(s)
     and type(s.money) == "number" and (s.state ~= "running" or type(s.resumedAt) == "number")
 end
 
+-- Whether a stored value can be read as a looted item of a Session: valued
+-- (value and price source) or waiting for its prices (neither).
+local function isItem(e)
+  return type(e) == "table" and type(e.id) == "number" and type(e.count) == "number" and e.count > 0
+    and ((e.value == nil and e.source == nil) or (type(e.value) == "number" and type(e.source) == "string"))
+end
+
+-- Keeps of a stored Session's items those that are items; a Session stored
+-- before items were counted gets an empty list.
+local function mendItems(s)
+  local items = {}
+  for _, e in ipairs(type(s.items) == "table" and s.items or {}) do
+    if isItem(e) then items[#items + 1] = e end
+  end
+  s.items = items
+end
+
 -- The Sessions kept in `db` (GoldDiggerDB); what is missing or broken there
 -- is made new, a stored value that is no Session is dropped.
 function Sessions.Open(db)
   db.version = VERSION
   if type(db.current) ~= "table" then db.current = {} end
   for character, s in pairs(db.current) do
-    if not isSession(s) then db.current[character] = nil end
+    if isSession(s) then mendItems(s) else db.current[character] = nil end
   end
   local saved = {}
   for _, s in ipairs(type(db.saved) == "table" and db.saved or {}) do
-    if isSession(s) then saved[#saved + 1] = s end
+    if isSession(s) then
+      mendItems(s)
+      saved[#saved + 1] = s
+    end
   end
   db.saved = saved
   return setmetatable({ db = db }, Sessions)
@@ -48,7 +68,7 @@ function Sessions:Start(character, zone, now)
   return s
 end
 
--- Whether the character's Session was paused / resumed / given the money.
+-- Whether the character's Session was paused / resumed / given the money or the item.
 function Sessions:Pause(character, now)
   local s = self:Current(character)
   return s ~= nil and Session.Pause(s, now)
@@ -62,6 +82,37 @@ end
 function Sessions:AddMoney(character, copper)
   local s = self:Current(character)
   return s ~= nil and Session.AddMoney(s, copper)
+end
+
+function Sessions:AddItem(character, item, prices)
+  local s = self:Current(character)
+  return s ~= nil and Session.AddItem(s, item, prices)
+end
+
+-- Calls fn with every Session of the account, current and saved.
+local function each(self, fn)
+  for _, s in pairs(self.db.current) do fn(s) end
+  for _, s in ipairs(self.db.saved) do fn(s) end
+end
+
+-- The prices of item `id` are known now (Session.Value), for every Session
+-- of the account, a stopped one too: it held the item at 0 only because the
+-- client did not know it. Returns whether any waited for them.
+function Sessions:Value(id, prices)
+  local changed = false
+  each(self, function(s)
+    if Session.Value(s, id, prices) then changed = true end
+  end)
+  return changed
+end
+
+-- The IDs of the items some Session holds without a value, as { [id] = true }.
+function Sessions:Pending()
+  local ids = {}
+  each(self, function(s)
+    for id in pairs(Session.Pending(s)) do ids[id] = true end
+  end)
+  return ids
 end
 
 -- Stops the character's Session and saves it; returns it, nil when there was none.

@@ -1,6 +1,6 @@
 -- Smoke test: loads the Core and GoldDigger in TOC order against a stubbed
--- WoW API with fake loot messages and drives /gd, a Session (start, looted
--- money, pause, resume, a /reload, a logout and login, a second character,
+-- WoW API with fake loot messages and item info and drives /gd, a Session
+-- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
 -- stop), the Session window, the Module Tab, the Ledger (two characters over
 -- several days) and /gd debug. Catches wiring
 -- errors the pure tests cannot see.
@@ -37,12 +37,32 @@ _G.GameTooltip = { SetOwner = function() end, SetText = function() end, AddLine 
 -- The client's own loot texts (a German client: the message is not English).
 _G.YOU_LOOT_MONEY, _G.LOOT_MONEY_SPLIT = "Ihr erhaltet Beute: %s", "Euer Anteil an der Beute: %s"
 _G.GOLD_AMOUNT, _G.SILVER_AMOUNT, _G.COPPER_AMOUNT = "%d Gold", "%d Silber", "%d Kupfer"
+_G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE = "Ihr erhaltet Beute: %s.", "Ihr erhaltet Beute: %sx%d."
+_G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "Ihr bekommt den Gegenstand: %s.", "Ihr bekommt den Gegenstand: %sx%d."
+_G.LOOT_ITEM_CREATED_SELF, _G.LOOT_ITEM_CREATED_SELF_MULTIPLE = "Ihr stellt her: %s.", "Ihr stellt her: %sx%d."
+-- The items the client knows (its item cache): name, quality and what a
+-- vendor pays for one. An item not in it yet is unknown until it loaded.
+local ITEMS = {
+  [14047] = { name = "Runenstoff", quality = 1, sellPrice = 400 },
+  [7074] = { name = "Angeschlagene Klaue", quality = 0, sellPrice = 7 }, -- grey
+  [11078] = { name = "Reliktkastenschlüssel", quality = 1, sellPrice = 0 }, -- a quest item: no vendor price
+}
+local function itemLink(id, name)
+  return "|cffffffff|Hitem:" .. id .. "::::::::60:::::::|h[" .. (name or ITEMS[id].name) .. "]|h|r"
+end
+-- GetItemInfo with the real order of results (the 11th is the sell price).
+_G.GetItemInfo = function(item)
+  local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
+  local i = ITEMS[id]
+  if not i then return nil end
+  return i.name, itemLink(id), i.quality, 55, 50, "Handwerkswaren", "Stoff", 20, "", 132903, i.sellPrice, 7, 5, 0
+end
 
 -- Events this client knows; registering any other one errors, as in WoW.
 -- LOOT_READY and CHAT_MSG_CURRENCY are missing here.
 local KNOWN_EVENTS = { PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true, PLAYER_LOGOUT = true, ADDON_LOADED = true,
   CHAT_MSG_MONEY = true, CHAT_MSG_LOOT = true, LOOT_OPENED = true, LOOT_SLOT_CLEARED = true, LOOT_CLOSED = true,
-  PLAYER_MONEY = true }
+  PLAYER_MONEY = true, GET_ITEM_INFO_RECEIVED = true }
 _G.C_EventUtils = { IsEventValid = function(event) return KNOWN_EVENTS[event] == true end }
 
 -- Secret values: the client hides them from AddOns; reading them errors, so
@@ -192,6 +212,18 @@ local function windowShown() return GoldDiggerSessionWindow ~= nil and GoldDigge
 local function windowTexts() return visibleTexts(GoldDiggerSessionWindow) end
 local function current(name) return GoldDiggerDB.current[name or characterName] end
 local function loot(message) fireEvent("CHAT_MSG_MONEY", message) end
+-- The chat message of a looted item or stack.
+local function lootItem(id, count, name)
+  fireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. itemLink(id, name) .. (count and ("x" .. count) or "") .. ".")
+end
+-- The client now knows item `id`.
+local function itemLoaded(id, info)
+  ITEMS[id] = info
+  fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+end
+local function held(session, id)
+  for _, e in ipairs(session.items) do if e.id == id then return e end end
+end
 -- The character's gold becomes `copper` (a sale, a repair, loot).
 local function setGold(copper)
   goldOf[characterName] = copper
@@ -270,6 +302,52 @@ check(s.state == "running" and has(windowTexts(), "Pause"), "the Resume button r
 check(has(gd("pause"), "Session paused") and s.state == "paused" and has(gd("resume"), "Session resumed")
   and s.state == "running", "/gd pause and /gd resume do the same")
 
+-- Looted items: each with its Item Value at the vendor price.
+lootItem(14047, 3)
+check(#s.items == 1 and s.items[1].id == 14047 and s.items[1].link == itemLink(14047) and s.items[1].count == 3
+  and s.items[1].value == 1200 and s.items[1].source == "vendor",
+  "a looted stack goes into the Session: item ID, link, count, Item Value (vendor price x count), price source")
+lootItem(14047, 2)
+lootItem(7074)
+check(#s.items == 2 and held(s, 14047).count == 5 and held(s, 14047).value == 2000 and held(s, 7074).count == 1
+  and held(s, 7074).value == 7, "the same item again adds to its count and value; a grey item counts at its vendor price")
+lootItem(11078)
+check(#s.items == 3 and held(s, 11078).value == 0 and held(s, 11078).source == "vendor",
+  "an item without a vendor price is held with the value 0")
+tick(1)
+check(has(windowTexts(), "1|cffffd100g|r 22|cffc7c7cfs|r 60|cffeda55fc|r"),
+  "the window's Haul is the looted money plus the Item Values")
+fireEvent("CHAT_MSG_LOOT", "Bonk bekommt Beute: " .. itemLink(14047) .. "x20.")
+fireEvent("CHAT_MSG_LOOT", "Ihr bekommt den Gegenstand: " .. itemLink(14047) .. "x20.") -- a quest reward, a bought item
+fireEvent("CHAT_MSG_LOOT", "Ihr stellt her: " .. itemLink(14047) .. ".") -- crafted
+fireEvent("CHAT_MSG_LOOT", SECRET)
+check(#s.items == 3 and held(s, 14047).count == 5,
+  "another player's loot, a quest reward or bought item, a crafted item and a secret message are not counted")
+check(has(gd("debug"), "last own item message = " .. itemLink(14047) .. " x1, item 14047, created, value 4s (vendor), not counted: no loot (created)"),
+  "/gd debug says what the last item message of the player's own was and why it was not counted")
+gd("pause")
+lootItem(14047, 20)
+check(held(s, 14047).count == 5 and has(gd("debug"), "x20, item 14047, loot, value 80s (vendor), not counted: Session paused"),
+  "an item looted while paused is not counted; /gd debug says what was read and why it was not counted")
+gd("resume")
+-- An item the client does not know yet is counted, and valued once it does.
+lootItem(8846, 2, "Gromsblut")
+check(held(s, 8846).count == 2 and held(s, 8846).value == nil
+  and has(gd("debug"), "item 8846, loot, value unknown (not loaded), counted, valued once the client knows the item")
+  and has(chat, "GET_ITEM_INFO_RECEIVED = registered, items waiting for their prices = 8846"),
+  "an item the client does not know yet is held without a value; /gd debug says it waits")
+fireEvent("GET_ITEM_INFO_RECEIVED", 14047, true) -- some other item loaded
+check(held(s, 8846).value == nil, "another item's info changes nothing")
+itemLoaded(8846, { name = "Gromsblut", quality = 1, sellPrice = 250 })
+check(held(s, 8846).value == 500 and held(s, 8846).source == "vendor"
+  and has(gd("debug"), "items waiting for their prices = none"), "it is valued once the client knows it")
+lootItem(13463, 1, "Traumblatt") -- still unknown at the /reload below
+lootItem(14047, 1)
+check(has(gd("debug"), "last own item message = " .. itemLink(14047) .. " x1, item 14047, loot, value 4s (vendor), counted")
+  and has(chat, "loot: Ihr erhaltet Beute: %sx%d.") and has(chat, "pushed: Ihr bekommt den Gegenstand: %s.")
+  and has(chat, "items = 5 (value 29s 7c)"),
+  "/gd debug prints the item texts, the last item message (item, count, value, counted) and the Session's items")
+
 -- The window's position.
 check(GoldDiggerSessionWindow.points[1][1] == "LEFT", "the window starts at the left of the screen")
 GoldDiggerSessionWindow:ClearAllPoints()
@@ -282,15 +360,22 @@ check(GoldDiggerDB.window.point == "TOPLEFT" and GoldDiggerDB.window.x == 300 an
 wallClock = wallClock + 60
 reload()
 s = current()
-check(s and s.state == "running" and s.money == 10253 and windowShown() and has(windowTexts(), "31:00"),
-  "after a /reload the Session is still running, with its Haul and running time, and the window is back")
+check(s and s.state == "running" and s.money == 10253 and held(s, 14047).count == 6 and held(s, 14047).value == 2400
+  and windowShown() and has(windowTexts(), "31:00") and has(windowTexts(), "1|cffffd100g|r 31|cffc7c7cfs|r 60|cffeda55fc|r"),
+  "after a /reload the Session is still running, with its Haul (money and items) and running time, and the window is back")
+check(held(s, 13463).value == nil, "an item still unknown at the /reload still waits")
+itemLoaded(13463, { name = "Traumblatt", quality = 1, sellPrice = 300 })
+check(held(s, 13463).value == 300, "and is valued once the client knows it")
 check(GoldDiggerSessionWindow.points[1][1] == "TOPLEFT" and GoldDiggerSessionWindow.points[1][4] == 300,
   "the window is where it was dragged to")
 fireEvent("PLAYER_ENTERING_WORLD", false, false) -- a loading screen (an instance portal)
 check(s.state == "running", "a loading screen does not pause the Session")
 
 -- Logout: paused; another character has no Session; back on the first it is there, paused.
+lootItem(12365, 1, "Verdichteter Stein") -- unknown now, known by the next login (no event seen)
+ITEMS[12365] = { name = "Verdichteter Stein", quality = 1, sellPrice = 100 }
 relog(7200, "Hunty Bonk")
+check(held(current("Omny Bonk"), 12365).value == 100, "an item that waited is valued at the next load, once the client knows it")
 check(current("Omny Bonk").state == "paused" and current() == nil and not windowShown(),
   "after a logout the Session is paused, and another character has none (no window)")
 zoneText = "Tanaris"
@@ -308,10 +393,11 @@ wallClock = wallClock + 60
 loot("Ihr erhaltet Beute: 47 Kupfer")
 
 -- /gd debug.
-fireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: [Runenstoff]x2", SECRET)
+fireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: [Runenstoff]x2.", SECRET)
 local dump = gd("debug")
 check(has(dump, "CHAT_MSG_MONEY = registered, seen 1x, not secret (last: Ihr erhaltet Beute: 47 Kupfer)")
-  and has(dump, "CHAT_MSG_LOOT = registered, seen 1x, SECRET (last: Ihr erhaltet Beute: [Runenstoff]x2, <secret>)")
+  and has(dump, "CHAT_MSG_LOOT = registered, seen 1x, SECRET (last: Ihr erhaltet Beute: [Runenstoff]x2., <secret>)")
+  and has(dump, "last own item message = [Runenstoff] x2, item nil, loot, no value, not counted: no item ID in the message")
   and has(dump, "LOOT_READY = NOT REGISTERED") and has(dump, "LOOT_OPENED = registered, not seen yet"),
   "/gd debug lists the loot events: registered or not, how often seen, the last arguments, secret or not")
 check(has(dump, "last money message = 47 copper, counted") and has(dump, "Ihr erhaltet Beute: %s")
@@ -320,10 +406,10 @@ check(has(dump, "last money message = 47 copper, counted") and has(dump, "Ihr er
 
 -- Stop: saved, the window goes, a new Session can start.
 local stopChat = gd("stop")
-check(has(stopChat, "Session stopped and saved: 32:00, Haul 1g 3s") and current() == nil and #GoldDiggerDB.saved == 1
+check(has(stopChat, "Session stopped and saved: 32:00, Haul 1g 36s 7c") and #GoldDiggerDB.saved[1].items == 6 and current() == nil and #GoldDiggerDB.saved == 1
   and GoldDiggerDB.saved[1].state == "stopped" and GoldDiggerDB.saved[1].money == 10300
   and GoldDiggerDB.saved[1].zone == "Felwood" and GoldDiggerDB.saved[1].stoppedAt == wallClock,
-  "/gd stop stops the Session and saves it")
+  "/gd stop stops the Session and saves it, with its items")
 check(not windowShown(), "the window hides when the Session is stopped")
 check(current("Hunty Bonk").state == "paused", "the other character's Session is untouched")
 gd("")
