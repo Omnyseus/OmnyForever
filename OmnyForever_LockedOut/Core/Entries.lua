@@ -1,0 +1,213 @@
+-- LockedOut: the Entry store (pure). Per character the Entries counted
+-- against the Limit, kept in LockedOutDB:
+--   db = { version = 1, characters = { ["Omny Bonk"] = { entries = { Entry, ... }, reset = true|nil } } }
+--   Entry = { name, mapID, instanceID?, entered, left? }   (times in seconds since 1970, oldest first)
+-- `instanceID` tells one instance of a map from the next (from a creature's
+-- GUID, ParseGUID); until one is seen, the map and `reset` decide.
+-- `reset` = a reset was seen since the character last entered an instance.
+local _, ns = ...
+
+local Entries = {}
+ns.Entries = Entries
+
+-- The Limit: 5 new instances within 60 minutes.
+Entries.LIMIT = 5
+Entries.WINDOW = 3600
+-- The game resets an instance by itself once it has stood empty this long
+-- (assumed: 30 minutes); walking in after that is a new instance.
+Entries.EMPTY_RESET = 1800
+local VERSION = 1
+
+-- The counting rule: the moment an Entry frees its slot. The game's hour is
+-- taken to run from entering (to be settled in game; were it leaving, this
+-- is the one place to change, `left` is stored for it).
+function Entries.FreesAt(entry)
+  return entry.entered + Entries.WINDOW
+end
+
+-- What a creature's GUID says about the instance it stands in:
+-- "Creature-0-<server>-<map>-<zone UID>-<npc>-<spawn>" gives
+-- { mapID = <map>, instanceID = "<server>-<zone UID>" }, a Vehicle's the same;
+-- nil for players, pets and anything else.
+function Entries.ParseGUID(guid)
+  if type(guid) ~= "string" then return nil end
+  local kind, server, map, zone = guid:match("^(%a+)%-%d+%-(%d+)%-(%d+)%-(%d+)%-%d+%-%x+$")
+  if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+  return { mapID = tonumber(map), instanceID = server .. "-" .. zone }
+end
+
+-- The instance types (GetInstanceInfo) that count against the Limit.
+local COUNTED = { party = true, raid = true }
+
+local Store = {}
+Store.__index = Store
+
+-- The store kept in db (LockedOutDB).
+function Entries.Open(db)
+  if db.version ~= VERSION or type(db.characters) ~= "table" then
+    db.version, db.characters = VERSION, {}
+  end
+  -- inside[character] = the stay in an instance (this session): { entry, since
+  -- (when the character came in), created (the Entry was made for this stay),
+  -- leftBefore (the Entry's time last left before this stay), identified (an
+  -- instance ID was seen) }.
+  return setmetatable({ db = db, inside = {} }, Store)
+end
+
+function Store:char(character)
+  local char = self.db.characters[character]
+  if not char then
+    char = { entries = {} }
+    self.db.characters[character] = char
+  end
+  return char
+end
+
+-- Whether `info` (Enter) is on the map of `entry`: by the instance map ID,
+-- by the name where the client gave no map ID.
+local function sameMap(entry, info)
+  if entry.mapID and info.mapID then return entry.mapID == info.mapID end
+  return entry.name == info.name
+end
+
+-- Drops the Entries that have freed their slot, but never the newest one:
+-- it says which instance the character was in last.
+function Store:prune(char, now)
+  local kept, entries = {}, char.entries
+  for i, entry in ipairs(entries) do
+    if i == #entries or Entries.FreesAt(entry) > now then kept[#kept + 1] = entry end
+  end
+  char.entries = kept
+end
+
+-- The character is at `now` in `info` = { name, type, mapID } (GetInstanceInfo
+-- after a loading screen). A new instance becomes an Entry: one that is not
+-- the instance of the newest Entry (another map, a reset in between, or left
+-- so long ago that the game has reset it). Where in doubt it counts: one
+-- Entry too many is better than being refused at the portal by surprise.
+-- Anything but a dungeon or raid means the character left (Leave).
+function Store:Enter(character, info, now)
+  if not COUNTED[info.type] then return self:Leave(character, now) end
+  local stay = self.inside[character]
+  if stay and sameMap(stay.entry, info) then return end -- seen again during the same stay
+  self:Leave(character, now)
+  local char = self:char(character)
+  -- Before the new Entry is added: the newest one so far is kept, its
+  -- instance ID may still show the new Entry to be the same instance (Identify).
+  self:prune(char, now)
+  local entries = char.entries
+  local entry = entries[#entries]
+  local same = entry and sameMap(entry, info) and not char.reset
+    and not (entry.left and now - entry.left >= Entries.EMPTY_RESET)
+  local created = not same
+  if created then
+    entry = { name = info.name, mapID = info.mapID, entered = now }
+    entries[#entries + 1] = entry
+  end
+  char.reset = nil
+  -- Inside again, so not left: a session ending here without a logout (a
+  -- crash) must not leave an old time behind.
+  self.inside[character] = { entry = entry, since = now, created = created, leftBefore = entry.left }
+  entry.left = nil
+end
+
+-- A creature inside told the instance apart: `id` = { mapID, instanceID }
+-- (ParseGUID). It corrects what the map and the reset made of this stay: an
+-- instance ID an Entry already has makes the stay that Entry, an unknown one
+-- next to an Entry with another ID makes it a new Entry. Only the first ID
+-- of this map seen during a stay is used.
+function Store:Identify(character, id)
+  local stay = self.inside[character]
+  if not stay or stay.identified or id.mapID ~= stay.entry.mapID then return end
+  stay.identified = true
+  if stay.entry.instanceID == id.instanceID then return end
+  local entries = self:char(character).entries
+  local known
+  for _, entry in ipairs(entries) do
+    if entry.mapID == id.mapID and entry.instanceID == id.instanceID then known = entry end
+  end
+  if not stay.created then stay.entry.left = stay.leftBefore end -- the stay was not in that Entry after all
+  if known then
+    if stay.created then
+      for i, entry in ipairs(entries) do
+        if entry == stay.entry then table.remove(entries, i) break end
+      end
+    end
+    stay.entry, stay.created = known, false
+    known.left = nil
+  elseif not stay.entry.instanceID then
+    stay.entry.instanceID = id.instanceID
+  else
+    stay.entry = { name = stay.entry.name, mapID = id.mapID, instanceID = id.instanceID, entered = stay.since }
+    stay.created = true
+    entries[#entries + 1] = stay.entry
+  end
+end
+
+-- Whether the character is in an instance whose instance ID was not seen yet
+-- during this stay (Identify is still worth a call).
+function Store:NeedsID(character)
+  local stay = self.inside[character]
+  return stay ~= nil and not stay.identified
+end
+
+-- The character is outside at `now`: the Entry it was in keeps the time.
+function Store:Leave(character, now)
+  local stay = self.inside[character]
+  if stay then stay.entry.left = now end
+  self.inside[character] = nil
+end
+
+-- The game reset instances of the character: whatever it enters next is
+-- new. Not while it is inside: the instance it stands in cannot be reset.
+function Store:Reset(character)
+  if not self.inside[character] then self:char(character).reset = true end
+end
+
+-- Whether a reset was seen since the character last entered an instance.
+function Store:ResetSeen(character)
+  local char = self.db.characters[character]
+  return char ~= nil and char.reset == true
+end
+
+-- The character's Entries at `now`, oldest first, each a copy with `freesAt`
+-- (the time it frees its slot). Empty for an unknown character.
+function Store:List(character, now)
+  local list = {}
+  local char = self.db.characters[character]
+  for _, entry in ipairs(char and char.entries or {}) do
+    local freesAt = Entries.FreesAt(entry)
+    if freesAt > now then
+      local copy = { freesAt = freesAt }
+      for k, v in pairs(entry) do copy[k] = v end
+      list[#list + 1] = copy
+    end
+  end
+  return list
+end
+
+-- How many Entries the character has against the Limit at `now`.
+function Store:Count(character, now)
+  return #self:List(character, now)
+end
+
+-- How many Free Slots the character has at `now`.
+function Store:FreeSlots(character, now)
+  return math.max(0, Entries.LIMIT - self:Count(character, now))
+end
+
+-- Seconds from `now` until the next Entry frees its slot, nil without Entries.
+function Store:NextFreeIn(character, now)
+  local soonest
+  for _, entry in ipairs(self:List(character, now)) do
+    if not soonest or entry.freesAt < soonest then soonest = entry.freesAt end
+  end
+  return soonest and soonest - now or nil
+end
+
+-- A time span in seconds as "12:34" (minutes and seconds, rounded up, so a
+-- countdown reaches 0:00 only when the time is over).
+function Entries.Duration(seconds)
+  seconds = math.max(0, math.ceil(seconds))
+  return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end

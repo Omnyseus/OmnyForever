@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Omny Forever |cfff25f5c[LockedOut]|r
+## Notes: Counts the new instances you entered this hour against the Limit of 5.
+## Author: Omny
+## Version: 0.1.0
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## SavedVariables: LockedOutDB
+
+Core\Entries.lua
+Core\Messages.lua
+Adapter\Game.lua
+UI\Style.lua
+UI\Tab.lua
+Main.lua

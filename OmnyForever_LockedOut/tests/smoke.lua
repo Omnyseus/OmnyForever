@@ -1,0 +1,345 @@
+-- Smoke test: loads the Core and LockedOut in TOC order against a stubbed WoW
+-- API and plays an evening: Stratholme entered (an Entry), a secret GUID, a
+-- creature's GUID giving the instance ID, dying and walking back in (the same
+-- Entry), a /reload inside, a reset and the same dungeon again (a new Entry), a
+-- battleground (no Entry), an alt with its own count, the game's refusal,
+-- time passing until the slots are free again, a client restart, /lo,
+-- /lo debug and logging out inside. Catches wiring errors the pure tests cannot see.
+-- Run from the Module folder: luajit tests/smoke.lua
+local chat = {}
+_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
+_G.print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
+_G.SlashCmdList = {}
+
+-- The clock: 21:00 (UTC, as the stubbed date writes it). The server's clock
+-- is the one read; the local one is off by a day to show it.
+local clock = 20000 * 86400 + 21 * 3600
+local T0 = clock
+_G.GetServerTime = function() return clock end
+_G.time = function() return clock + 86400 end
+_G.date = function(_, t) return string.format("%02d:%02d", math.floor(t / 3600) % 24, math.floor(t / 60) % 60) end
+_G.INSTANCE_RESET_SUCCESS = "%s has been reset."
+_G.TRANSFER_ABORT_TOO_MANY_INSTANCES = "You have entered too many instances recently."
+
+-- Secret values: reading them as a string or comparing them errors.
+local SECRET = setmetatable({}, {
+  __tostring = function() error("attempt to read a secret value") end,
+  __concat = function() error("attempt to concatenate a secret value") end,
+  __eq = function() error("attempt to compare a secret value") end,
+  __index = function() error("attempt to index a secret value") end,
+})
+_G.issecretvalue = function(v) return rawequal(v, SECRET) end
+
+-- Events this client knows: UI_INFO_MESSAGE is missing on purpose.
+local KNOWN_EVENTS = {}
+for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
+  "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "CHAT_MSG_SYSTEM", "UI_ERROR_MESSAGE" }) do
+  KNOWN_EVENTS[e] = true
+end
+
+-- Widgets ---------------------------------------------------------------------------
+
+local widgets = {}
+local Widget = {}
+local function newWidget(kind, parent, name)
+  local w = { kind = kind, parent = parent, name = name, shown = true, scripts = {}, events = {} }
+  widgets[#widgets + 1] = w
+  return setmetatable(w, { __index = function(_, k)
+    if Widget[k] then return Widget[k] end
+    if type(k) == "string" and k:match("^%u") then return function() end end
+  end })
+end
+function Widget:RegisterEvent(event)
+  if not KNOWN_EVENTS[event] then error("Attempt to register unknown event \"" .. event .. "\"") end
+  self.events[event] = true
+end
+function Widget:SetScript(name, fn) self.scripts[name] = fn end
+local function inside(w, root)
+  repeat w = w.parent until w == nil or w == root
+  return w == root
+end
+-- Showing a frame shows its shown children too: their OnShow runs as in the client.
+function Widget:Show()
+  if self.shown then return end
+  self.shown = true
+  if self.scripts.OnShow then self.scripts.OnShow(self) end
+  if not self:IsVisible() then return end
+  for _, w in ipairs(widgets) do
+    if w.scripts.OnShow and inside(w, self) and w:IsVisible() then w.scripts.OnShow(w) end
+  end
+end
+function Widget:Hide()
+  if not self.shown then return end
+  self.shown = false
+  if self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function Widget:SetShown(shown) if shown then self:Show() else self:Hide() end end
+function Widget:IsShown() return self.shown end
+function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
+function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
+function Widget:SetText(text) self.text = text end
+function Widget:GetText() return self.text end
+function Widget:SetPoint(...) self.point = { ... } end
+function Widget:ClearAllPoints() self.point = nil end
+function Widget:GetPoint() if self.point then return unpack(self.point) end end
+function Widget:CreateTexture() return newWidget("Texture", self) end
+function Widget:CreateFontString() return newWidget("FontString", self) end
+_G.UIParent = newWidget("Frame")
+_G.Minimap = newWidget("Frame")
+_G.CreateFrame = function(kind, name, parent)
+  local w = newWidget(kind, parent, name)
+  if name then _G[name] = w end
+  return w
+end
+_G.UISpecialFrames, _G.tinsert = {}, table.insert
+_G.GameTooltip = { AddLine = function() end }
+_G.C_Timer = { After = function() end }
+_G.C_AddOns = {
+  GetNumAddOns = function() return 0 end,
+  GetAddOnInfo = function() end, IsAddOnLoaded = function() end, GetAddOnDependencies = function() end,
+}
+local function fireEvent(event, ...)
+  for _, f in ipairs(widgets) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+  end
+end
+
+-- The world ----------------------------------------------------------------------------
+
+local playerName = "Omny"
+local surname = "Bonk"
+_G.UnitName = function(unit) if unit == "player" then return playerName, surname end end
+local guids = {} -- unit -> GUID
+_G.UnitGUID = function(unit) return guids[unit] end
+
+local WORLD = { "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0 }
+local STRAT = { "Stratholme", "party", 1, "Normal", 5, 0, false, 329 }
+local BRD = { "Blackrock Depths", "party", 1, "Normal", 5, 0, false, 230 }
+local MC = { "Molten Core", "raid", 9, "40 Player", 40, 0, false, 409 }
+local WSG = { "Warsong Gulch", "pvp", 0, "", 10, 0, false, 489 }
+local here = WORLD
+_G.GetInstanceInfo = function() return unpack(here) end
+
+-- A loading screen into `place`, `seconds` later.
+local function zone(place, seconds)
+  clock = clock + (seconds or 60)
+  here = place
+  guids = {}
+  fireEvent("PLAYER_ENTERING_WORLD", false, false)
+  fireEvent("ZONE_CHANGED_NEW_AREA")
+end
+
+-- Load ---------------------------------------------------------------------------------
+
+local function loadAddOn(dir, addonName)
+  local ns = {}
+  for line in io.lines(dir .. addonName .. ".toc") do
+    if line:match("%.lua%s*$") then
+      assert(loadfile(dir .. (line:gsub("\\", "/"):gsub("%s+$", ""))))(addonName, ns)
+    end
+  end
+  return ns
+end
+local function login(isInitialLogin)
+  for _, w in ipairs(widgets) do if w ~= UIParent and w ~= Minimap then w.shown = false end end
+  widgets = {}
+  loadAddOn("../OmnyForever/", "OmnyForever")
+  loadAddOn("", "OmnyForever_LockedOut")
+  fireEvent("PLAYER_LOGIN")
+  fireEvent("PLAYER_ENTERING_WORLD", isInitialLogin, not isInitialLogin)
+end
+local function reload()
+  fireEvent("PLAYER_LOGOUT")
+  login(false)
+end
+
+local function check(cond, msg) if not cond then error(msg, 2) end; io.write("  ok   ", msg, "\n") end
+local function chatHas(text)
+  for _, l in ipairs(chat) do if l:find(text, 1, true) then return true end end
+end
+local function debug()
+  chat = {}
+  SlashCmdList.LOCKEDOUT("debug")
+end
+local function entries(character) return LockedOutDB.characters[character or "Omny Bonk"].entries end
+local function visibleText(text)
+  for _, w in ipairs(widgets) do
+    if w.kind == "FontString" and w:IsVisible() and w.text == text then return true end
+  end
+end
+
+io.write("LockedOut smoke\n")
+
+-- Login in the open world ---------------------------------------------------------------
+
+login(true)
+local registered = OmnyForever.Modules()
+check(#registered == 1 and registered[1].key == "LockedOut" and registered[1].name == "LockedOut"
+  and math.abs(registered[1].accent[1] - 0.949) < 0.001 and type(registered[1].tab) == "function",
+  "LockedOut registers with the Core: key, name, its coral red, a Module Tab")
+check(type(LockedOutDB) == "table" and LockedOutDB.version == 1, "LockedOutDB exists after login, with its format version")
+debug()
+check(chatHas("Instances 0/5") and not chatHas("next free"), "/lo debug in the open world: Instances 0/5")
+check(chatHas("character = Omny Bonk"), "/lo debug names the character with its surname")
+check(chatHas("events the client does not know = UI_INFO_MESSAGE"),
+  "an event the client does not know is not registered and /lo debug names it")
+
+-- Stratholme ---------------------------------------------------------------------------
+
+zone(STRAT)
+local enteredAt = clock
+check(#entries() == 1 and entries()[1].name == "Stratholme" and entries()[1].mapID == 329
+  and entries()[1].entered == enteredAt, "entering Stratholme is an Entry, stored with the server's time")
+
+guids.target = SECRET
+fireEvent("PLAYER_TARGET_CHANGED")
+check(entries()[1].instanceID == nil, "a secret GUID is not read")
+debug()
+check(chatHas("GUID target = secret"), "/lo debug says the target's GUID is secret")
+check(chatHas("GetInstanceInfo = name=Stratholme, type=party, difficulty=1, difficultyName=Normal, maxPlayers=5,"
+  .. " dynDifficulty=0, isDynamic=false, mapID=329"), "/lo debug prints GetInstanceInfo as read")
+
+guids.target = "Player-4170-0123ABCD"
+fireEvent("PLAYER_TARGET_CHANGED")
+check(entries()[1].instanceID == nil, "a player's GUID says nothing about the instance")
+
+guids.target = nil
+guids.nameplate7 = "Creature-0-4170-329-14253-10440-00006B2F5A"
+fireEvent("NAME_PLATE_UNIT_ADDED", "nameplate7")
+check(entries()[1].instanceID == "4170-14253", "a creature's GUID (a nameplate) gives the Entry its instance ID")
+guids.mouseover = "Creature-0-4170-329-99999-10440-00006B2F5B"
+fireEvent("UPDATE_MOUSEOVER_UNIT")
+check(#entries() == 1 and entries()[1].instanceID == "4170-14253", "a second, different ID during the same stay changes nothing")
+debug()
+check(chatHas("GUID mouseover = Creature-0-4170-329-99999-10440-00006B2F5B -> map 329, instance ID 4170-99999"),
+  "/lo debug prints a readable creature GUID with the instance ID in it")
+check(chatHas("GUIDs read during this stay = nameplate7 Creature-0-4170-329-14253-10440-00006B2F5A"),
+  "/lo debug lists the GUID the Module read")
+check(chatHas("1. Stratholme (map 329, instance ID 4170-14253): entered 21:01, last left -, frees in 60:00"),
+  "/lo debug lists the Entry")
+check(chatHas("Instances 1/5, next free in 60:00"), "/lo debug: Instances 1/5 and when the slot frees")
+
+-- Death: out and back in --------------------------------------------------------------
+
+zone(WORLD, 600)
+check(entries()[1].left == clock, "leaving stores the time last left")
+zone(STRAT, 120)
+check(#entries() == 1, "walking back into the same instance is the same Entry")
+guids.target = "Creature-0-4170-329-14253-10440-00006B2F5C"
+fireEvent("PLAYER_TARGET_CHANGED")
+check(#entries() == 1, "... and its instance ID confirms it")
+
+reload()
+check(#entries() == 1, "a /reload inside the instance does not count again")
+
+-- Reset, in again ------------------------------------------------------------------------
+
+zone(WORLD, 600)
+fireEvent("CHAT_MSG_SYSTEM", "Stratholme has been reset.")
+debug()
+check(chatHas("last reset message = 'Stratholme has been reset.' (CHAT_MSG_SYSTEM, 21:23, count 1)"),
+  "/lo debug shows the reset message with its event")
+check(chatHas("reset seen since the last instance = true"), "/lo debug says a reset was seen")
+reload()
+zone(STRAT, 60)
+check(#entries() == 2, "entering after a reset is a new Entry (the reset outlives a /reload)")
+guids.target = "Creature-0-4170-329-14300-10440-00006B2F5D"
+fireEvent("PLAYER_TARGET_CHANGED")
+check(#entries() == 2 and entries()[2].instanceID == "4170-14300", "the new Entry has its own instance ID")
+
+-- A reset the Module did not see: the instance ID tells
+zone(WORLD, 300)
+zone(STRAT, 60)
+check(#entries() == 2, "same map, no reset seen: taken for the same Entry at first")
+guids.mouseover = "Creature-0-4170-329-14388-10440-00006B2F5E"
+fireEvent("UPDATE_MOUSEOVER_UNIT")
+check(#entries() == 3 and entries()[3].entered == clock, "another instance ID makes it a new Entry from the moment of entering")
+
+-- Battleground, raid --------------------------------------------------------------------
+
+zone(WORLD, 60)
+zone(WSG, 60)
+check(#entries() == 3, "a battleground is no Entry")
+zone(WORLD, 600)
+zone(MC, 60)
+check(#entries() == 4 and entries()[4].name == "Molten Core", "a raid is an Entry")
+zone(WORLD, 60)
+
+-- The alt ---------------------------------------------------------------------------------
+
+playerName = "Twink"
+login(true)
+zone(BRD, 60)
+check(#entries("Twink Bonk") == 1 and #entries() == 4, "an alt has its own Entries")
+debug()
+check(chatHas("character = Twink Bonk") and chatHas("Instances 1/5"), "/lo debug on the alt: Instances 1/5")
+zone(WORLD, 60)
+playerName = "Omny"
+login(true)
+
+-- The fifth Entry and the game's refusal ---------------------------------------------------
+
+zone(BRD, 60)
+check(#entries() == 5, "the fifth Entry")
+zone(WORLD, 60)
+fireEvent("UI_ERROR_MESSAGE", 123, "You have entered too many instances recently.")
+fireEvent("UI_ERROR_MESSAGE", 124, "Cannot reset Stratholme.  There are players still inside the instance.")
+fireEvent("UI_ERROR_MESSAGE", SECRET, SECRET)
+fireEvent("CHAT_MSG_SYSTEM", "Twink has come online.")
+debug()
+check(chatHas("Instances 5/5, next free in"), "/lo debug: Instances 5/5")
+check(chatHas("last refusal message = 'You have entered too many instances recently.' (UI_ERROR_MESSAGE, ")
+  and chatHas(", count 5)"), "/lo debug shows the refusal with its event and the count at that moment")
+check(chatHas("other message = 'Cannot reset Stratholme.") and not chatHas("come online"),
+  "/lo debug keeps other messages about instances, and only those")
+
+-- Time passes, a client restart --------------------------------------------------------------
+
+clock = enteredAt + 3600
+LockedOutDB = loadstring("return " .. (function(v)
+  local function ser(x)
+    if type(x) ~= "table" then return type(x) == "string" and string.format("%q", x) or tostring(x) end
+    local parts = {}
+    for k, val in pairs(x) do parts[#parts + 1] = "[" .. ser(k) .. "]=" .. ser(val) end
+    return "{" .. table.concat(parts, ",") .. "}"
+  end
+  return ser(v)
+end)(LockedOutDB))()
+login(true)
+debug()
+check(chatHas("Instances 4/5"), "60 minutes after entering the first Entry frees its slot (also across a client restart)")
+clock = T0 + 86400
+debug()
+check(chatHas("Instances 0/5") and not chatHas("next free"), "a day later every slot is free")
+zone(BRD, 60)
+check(#entries() == 2 and entries()[2].entered == clock,
+  "the old Entries are dropped from LockedOutDB, but for the newest of them")
+
+-- /lo --------------------------------------------------------------------------------------
+
+SlashCmdList.LOCKEDOUT("")
+check(OmnyForeverHub and OmnyForeverHub:IsShown() and visibleText("Instances 1/5, next free in 60:00"),
+  "/lo opens the Hub on the LockedOut tab, which shows the count")
+check(SLASH_LOCKEDOUT1 == "/lo", "the slash command is /lo")
+chat = {}
+SlashCmdList.LOCKEDOUT("what")
+check(chatHas("/lo debug"), "an unknown /lo command prints the help")
+
+-- Logging out inside -----------------------------------------------------------------------
+
+fireEvent("PLAYER_LOGOUT")
+clock = clock + 1800
+login(true)
+check(#entries() == 2 and entries()[2].name == "Blackrock Depths" and entries()[1].left == clock - 1800,
+  "logged out inside and back half an hour later: the game has reset the empty instance, a new Entry")
+
+-- A hidden surname ---------------------------------------------------------------------------
+
+zone(WORLD, 60)
+surname = SECRET
+zone(STRAT, 60)
+debug()
+check(#entries() == 2 and LockedOutDB.characters.Omny == nil and chatHas("Instances ?/5"),
+  "with a secret surname nothing is counted (no second character under the first name alone), without an error")
+
+io.write("\nsmoke passed\n")

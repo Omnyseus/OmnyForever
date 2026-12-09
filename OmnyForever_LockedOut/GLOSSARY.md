@@ -1,0 +1,17 @@
+# LockedOut
+
+A **Module** of Omny Forever that counts how many new instances a character has entered against the game's hourly **Limit**, so the player knows before the game refuses them.
+
+## Language
+
+**Limit**:
+The game's rule that a character may enter only 5 new instances within 60 minutes. Dungeons and raids count, battlegrounds do not.
+_Avoid_: Lockout (that is a raid's weekly save), cap, instance lock
+
+**Entry**:
+One new instance a character entered, counted against the **Limit** for 60 minutes from the moment of entering. Walking out and back into the same instance is the same Entry; entering after a reset is a new one.
+_Avoid_: Lockout, instance, run, visit, ID
+
+**Free Slot**:
+One of the 5 places of the **Limit** that no **Entry** holds: never used, or free again because its Entry is older than 60 minutes.
+_Avoid_: Charge, remaining instance, token

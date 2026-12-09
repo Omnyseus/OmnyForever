@@ -1,6 +1,6 @@
 # Omny Forever: development
 
-A family of WoW Forever AddOns: the **Core** `OmnyForever` and the **Modules** `OmnyForever_BetaCarrot`, `OmnyForever_UwUnravelator`, `OmnyForever_NeedyGreedy`, `OmnyForever_Arcade`, `OmnyForever_LootBoss` and `OmnyForever_GoldDigger`, shown together under "Omny Forever" (the candle-and-infinity logo as icon) in the AddOn list. Terms: [GLOSSARY.md](../GLOSSARY.md) and [GLOSSARY-MAP.md](../GLOSSARY-MAP.md); spec and plan: [docs/SPEC.md](SPEC.md), [docs/PLAN.md](PLAN.md).
+A family of WoW Forever AddOns: the **Core** `OmnyForever` and the **Modules** `OmnyForever_BetaCarrot`, `OmnyForever_UwUnravelator`, `OmnyForever_NeedyGreedy`, `OmnyForever_Arcade`, `OmnyForever_LootBoss`, `OmnyForever_GoldDigger` and `OmnyForever_LockedOut`, shown together under "Omny Forever" (the candle-and-infinity logo as icon) in the AddOn list. Terms: [GLOSSARY.md](../GLOSSARY.md) and [GLOSSARY-MAP.md](../GLOSSARY-MAP.md); spec and plan: [docs/SPEC.md](SPEC.md), [docs/PLAN.md](PLAN.md).
 
 ## Layout
 - `OmnyForever/` – Core: the Hub (`/omny`, `/omny debug`) with the Overview, the Minimap Button, and the global `OmnyForever` table Modules use: `Printer(name, hex)` (a Module's chat print), the shared flat dark Style (`Style`, `NewStyle(overrides)` for a Module's accent), `RegisterModule{ key, name, accent, tab?, tooltip? }`, `Modules()`, `OpenHub(key)`, `ToggleHub()` (details: [docs/SPEC.md](SPEC.md#core-api-global-omnyforever)).
