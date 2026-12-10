@@ -22,7 +22,8 @@ function Session.Start(now, info)
     -- first looted: { id, link, count, value (copper), source ("vendor" or "auction") }.
     -- An entry without value and source waits for the item's prices.
     items = {},
-    -- The last Haul events, the newest first (Session.Recent).
+    -- The lines of the last Loot Burst, in the order first looted
+    -- (Session.Recent), and when its last Haul event came (recentAt).
     recent = {},
   }
 end
@@ -54,30 +55,55 @@ function Session.Resume(s, now)
   return true
 end
 
--- A saved Session does not keep its last Haul events: only the window of a
--- current one shows them.
+-- A saved Session does not keep its Loot Burst: only the window of a
+-- current one shows it.
 function Session.Stop(s, now)
   if s.state == "stopped" then return false end
   halt(s, now, "stopped")
-  s.stoppedAt, s.recent = now, nil
+  s.stoppedAt, s.recent, s.recentAt = now, nil, nil
   return true
 end
 
--- How many Haul events the Session keeps (the Session window's loot ticker).
+-- How many lines of the Loot Burst the Session window shows (the rest are
+-- summed up in one "+N more" line), and the most seconds between two Haul
+-- events of one Loot Burst.
 Session.RECENT = 3
+Session.BURST_GAP = 5
 
--- Notes a Haul event as the newest; the oldest beyond Session.RECENT falls out.
-local function remember(s, event)
-  if type(s.recent) ~= "table" then s.recent = {} end
-  table.insert(s.recent, 1, event)
-  for i = #s.recent, Session.RECENT + 1, -1 do s.recent[i] = nil end
+-- The line of the Loot Burst `event` merges into: the money line for money,
+-- the line of the same item for an item; nil when there is none.
+local function lineOf(s, event)
+  for _, line in ipairs(s.recent) do
+    if (event.money and line.money) or (event.id and line.id == event.id) then return line end
+  end
 end
 
--- Looted money (copper) counts while the Session runs.
-function Session.AddMoney(s, copper)
+-- Notes a Haul event at `now`: it joins the current Loot Burst when it came
+-- at most Session.BURST_GAP seconds after the last one, otherwise it starts
+-- a new one. Money merges into one line, the same item into one line (its
+-- count and value summed; no value while any part of it has none).
+local function remember(s, event, now)
+  local joins = type(now) == "number" and type(s.recentAt) == "number" and now - s.recentAt <= Session.BURST_GAP
+    and now >= s.recentAt and type(s.recent) == "table"
+  if not joins then s.recent = {} end
+  s.recentAt = type(now) == "number" and now or nil
+  local line = lineOf(s, event)
+  if not line then
+    s.recent[#s.recent + 1] = event
+  elseif event.money then
+    line.money = line.money + event.money
+  else
+    line.count = line.count + event.count
+    line.value = line.value and event.value and line.value + event.value or nil
+  end
+end
+
+-- Looted money (copper) counts while the Session runs; `now` (seconds since
+-- 1970) places it in a Loot Burst.
+function Session.AddMoney(s, copper, now)
   if s.state ~= "running" or type(copper) ~= "number" or copper <= 0 then return false end
   s.money = s.money + copper
-  remember(s, { money = copper })
+  remember(s, { money = copper }, now)
   return true
 end
 
@@ -104,14 +130,14 @@ end
 -- A looted item ({ id, link, count }) counts while the Session runs, with
 -- the Item Value its `prices` give (Core/ItemValue.lua), fixed here. `prices`
 -- nil: the client does not know the item yet; it is held without a value
--- until Session.Value gives one.
-function Session.AddItem(s, item, prices)
+-- until Session.Value gives one. `now` places it in a Loot Burst.
+function Session.AddItem(s, item, prices, now)
   if s.state ~= "running" or type(item) ~= "table" or type(item.id) ~= "number"
     or type(item.count) ~= "number" or item.count <= 0 then return false end
   local value, source
   if prices then value, source = ItemValue.Of(prices, item.count) end
   hold(s, item.id, item.link, item.count, value, source)
-  remember(s, { id = item.id, link = item.link, count = item.count, value = value })
+  remember(s, { id = item.id, link = item.link, count = item.count, value = value }, now)
   return true
 end
 
@@ -121,9 +147,9 @@ end
 function Session.Value(s, id, prices)
   local waiting = prices and entry(s, id, nil)
   if not waiting then return false end
-  -- The ticker's events of it too, each with the Item Value of its own count.
-  for _, e in ipairs(Session.Recent(s)) do
-    if e.id == id and e.value == nil then e.value = ItemValue.Of(prices, e.count) end
+  -- Its line of the Loot Burst too, with the Item Value of the line's count.
+  for _, line in ipairs(type(s.recent) == "table" and s.recent or {}) do
+    if line.id == id and line.value == nil then line.value = ItemValue.Of(prices, line.count) end
   end
   local value, source = ItemValue.Of(prices, waiting.count)
   local valued = entry(s, id, source)
@@ -193,12 +219,46 @@ function Session.Return(s, afterLogout)
   end
 end
 
--- The last Haul events (at most Session.RECENT), the newest first: looted
--- money as { money (copper) }, a looted item or stack as { id, link, count,
--- value (its Item Value when looted; nil while the client does not know the
--- item) }. One per loot message: the same item looted twice is two events.
+-- What a line of the Loot Burst is worth: its money or its value; nil
+-- while the item is not valued.
+local function worth(line)
+  return line.money or line.value
+end
+
+-- The lines of the last Loot Burst, the most valuable first: copies, the
+-- burst's money as { money (copper) }, each item as { id, link, count,
+-- value (its Item Value; nil while any of it is not valued) }. Lines of
+-- equal worth keep the order first looted; lines without a value come last.
 function Session.Recent(s)
-  return type(s.recent) == "table" and s.recent or {}
+  local rows, order = {}, {}
+  for i, line in ipairs(type(s.recent) == "table" and s.recent or {}) do
+    local row = {}
+    for k, v in pairs(line) do row[k] = v end
+    rows[i], order[row] = row, i
+  end
+  table.sort(rows, function(a, b)
+    local wa, wb = worth(a) or -1, worth(b) or -1
+    if wa ~= wb then return wa > wb end
+    return order[a] < order[b]
+  end)
+  return rows
+end
+
+-- The Session window's ticker: the first Session.RECENT lines of
+-- Session.Recent, and `more` = { lines, value (copper; the valued ones),
+-- unvalued (some line has no value) } for the rest, nil when there is none.
+function Session.Ticker(s)
+  local rows, shown, more = Session.Recent(s), {}, nil
+  for i, row in ipairs(rows) do
+    if i <= Session.RECENT then
+      shown[i] = row
+    else
+      more = more or { lines = 0, value = 0, unvalued = false }
+      more.lines = more.lines + 1
+      if worth(row) then more.value = more.value + worth(row) else more.unvalued = true end
+    end
+  end
+  return shown, more
 end
 
 -- The Haul in its parts, in copper: { money, vendor (the Item Value of the

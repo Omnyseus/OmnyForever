@@ -2,7 +2,7 @@
 -- WoW API with fake loot messages, item info and (for a part) a fake
 -- Auctionator API and drives /gd, a Session
 -- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
--- stop), the Session window (its loot ticker, the compact bar), the Module Tab with the saved Sessions (list,
+-- stop), the Session window (its loot ticker of the Loot Burst, the compact bar), the Module Tab with the saved Sessions (list,
 -- open, scroll, delete), the Ledger (two characters over several days: the
 -- tiles, the 30-day chart and its tooltips, the share bars, the logged-in
 -- character, the "N more" row) and /gd debug. Catches wiring
@@ -347,10 +347,9 @@ check(s.money == 10203, "the player's looted money goes into the Haul")
 loot("Euer Anteil an der Beute: 50 Kupfer")
 check(s.money == 10253, "the player's share of a group's money goes into the Haul")
 local lines = ticker()
-check(#lines == 2 and lines[1].name == "Money" and lines[1].value == "+50|cffeda55fc|r"
-  and lines[2].value == "+1|cffffd100g|r 2|cffc7c7cfs|r 3|cffeda55fc|r" and textTint(window.ticker[1].name) == DIM
-  and window.rule:IsShown() and window.sizeH == 108 + 10 + 2 * 14,
-  "the ticker shows the looted money, the newest first (\"Money\" dim, \"+50c\"), below the rule; the window grows by it")
+check(#lines == 1 and lines[1].name == "Money" and lines[1].value == "+1|cffffd100g|r 2|cffc7c7cfs|r 53|cffeda55fc|r"
+  and textTint(window.ticker[1].name) == DIM and window.rule:IsShown() and window.sizeH == 108 + 10 + 14,
+  "money looted within seconds is one Loot Burst: one \"Money\" line (dim) with the sum below the rule; the window grows by it")
 loot("Bonk erhält Beute: 9 Gold")
 loot(SECRET)
 check(s.money == 10253, "another player's money and a secret message are not counted, without an error")
@@ -386,12 +385,12 @@ lootItem(11078)
 check(#s.items == 3 and held(s, 11078).value == 0 and held(s, 11078).source == "vendor",
   "an item without a vendor price is held with the value 0")
 lines = ticker()
-check(#lines == 3 and lines[1].name == "|cffffffffReliktkastenschl\195\188ssel|r" and lines[1].value == "+0|cffeda55fc|r"
+check(#lines == 3 and lines[1].name == "|cffffffffRunenstoff x5|r" and lines[1].value == "+20|cffc7c7cfs|r"
   and lines[2].name == "|cffffffffAngeschlagene Klaue|r" and lines[2].value == "+7|cffeda55fc|r"
-  and lines[3].name == "|cffffffffRunenstoff x2|r" and lines[3].value == "+8|cffc7c7cfs|r"
-  and lines[1].alpha == 1 and lines[2].alpha == 0.7 and lines[3].alpha == 0.45
+  and lines[3].name == "|cffffffffReliktkastenschl\195\188ssel|r" and lines[3].value == "+0|cffeda55fc|r"
+  and lines[1].alpha == 1 and lines[2].alpha == 0.85 and lines[3].alpha == 0.7
   and window.sizeH == 108 + 10 + 3 * 14 and #s.recent == 3,
-  "the ticker keeps the last 3 Haul events: item names in their link's colour, \"x2\" for a stack, older lines fainter")
+  "loot after a pause is a new Loot Burst: one line per item (\"x5\" for both stacks), the most valuable first, lower lines fainter")
 tick(1)
 check(has(windowTexts(), "1|cffffd100g|r 22|cffc7c7cfs|r 60|cffeda55fc|r"),
   "the window's Haul is the looted money plus the Item Values")
@@ -426,8 +425,11 @@ check(held(s, 14047).count == 5 and has(gd("debug"), "x20, item 14047, loot, val
 gd("resume")
 -- An item the client does not know yet is counted, and valued once it does.
 lootItem(8846, 2, "Gromsblut")
-check(ticker()[1].name == "|cffffffffGromsblut x2|r" and ticker()[1].value == "?"
-  and textTint(window.ticker[1].value) == 0.361, "an item the client does not know yet shows \"?\" (faint) in the ticker")
+lines = ticker()
+check(#lines == 4 and lines[4].name == "+1 more" and lines[4].value == "?" and lines[4].alpha == 1
+  and textTint(window.ticker[4].name) == 0.361 and textTint(window.ticker[4].value) == 0.361
+  and window.sizeH == 108 + 10 + 4 * 14,
+  "a 4th line goes into \"+1 more\" (faint); an item the client does not know yet shows \"?\" and comes last")
 check(held(s, 8846).count == 2 and held(s, 8846).value == nil
   and has(gd("debug"), "item 8846, loot, value unknown (not loaded), counted, valued once the client knows the item")
   and has(chat, "GET_ITEM_INFO_RECEIVED = registered, items waiting for their prices = 8846"),
@@ -437,8 +439,9 @@ check(held(s, 8846).value == nil, "another item's info changes nothing")
 itemLoaded(8846, { name = "Gromsblut", quality = 1, sellPrice = 250 })
 check(held(s, 8846).value == 500 and held(s, 8846).source == "vendor"
   and has(gd("debug"), "items waiting for their prices = none"), "it is valued once the client knows it")
-check(ticker()[1].name == "|cffffffffGromsblut x2|r" and ticker()[1].value == "+5|cffc7c7cfs|r",
-  "and its ticker line shows its value then")
+check(ticker()[2].name == "|cffffffffGromsblut x2|r" and ticker()[2].value == "+5|cffc7c7cfs|r"
+  and ticker()[4].name == "+1 more" and ticker()[4].value == "+0|cffeda55fc|r",
+  "and its ticker line shows its value then and moves up")
 lootItem(13463, 1, "Traumblatt") -- still unknown at the /reload below
 lootItem(14047, 1)
 check(has(gd("debug"), "last own item message = " .. itemLink(14047) .. " x1, item 14047, loot, value 4s (vendor), counted")
@@ -463,11 +466,15 @@ check(s and s.state == "running" and s.money == 10253 and held(s, 14047).count =
   "after a /reload the Session is still running, with its Haul (money and items) and running time, and the window is back")
 check(held(s, 13463).value == nil, "an item still unknown at the /reload still waits")
 lines = ticker()
-check(#lines == 3 and lines[1].name == "|cffffffffRunenstoff|r" and lines[1].value == "+4|cffc7c7cfs|r"
-  and lines[2].name == "|cffffffffTraumblatt|r" and lines[2].value == "?" and lines[3].name == "|cffffffffGromsblut x2|r"
-  and GoldDiggerSessionWindow.sizeH == 108 + 10 + 3 * 14, "the ticker is the same after the /reload")
+check(#lines == 4 and lines[1].name == "|cffffffffRunenstoff x6|r" and lines[1].value == "+24|cffc7c7cfs|r"
+  and lines[2].name == "|cffffffffGromsblut x2|r" and lines[3].name == "|cffffffffAngeschlagene Klaue|r"
+  and lines[4].name == "+2 more" and lines[4].value == "?"
+  and GoldDiggerSessionWindow.sizeH == 108 + 10 + 4 * 14, "the Loot Burst is the same after the /reload")
 itemLoaded(13463, { name = "Traumblatt", quality = 1, sellPrice = 300 })
 check(held(s, 13463).value == 300, "and is valued once the client knows it")
+tick(1)
+check(ticker()[3].name == "|cffffffffTraumblatt|r" and ticker()[4].name == "+2 more" and ticker()[4].value == "+7|cffeda55fc|r",
+  "once valued it moves up; the \"+N more\" line sums what its lines added")
 check(GoldDiggerSessionWindow.points[1][1] == "TOPLEFT" and GoldDiggerSessionWindow.points[1][4] == 300,
   "the window is where it was dragged to")
 fireEvent("PLAYER_ENTERING_WORLD", false, false) -- a loading screen (an instance portal)
@@ -504,7 +511,7 @@ check(window.compact:IsShown() and not window.normal:IsShown() and window.sizeH 
   "after a /reload the window is still compact, where it was dragged to")
 window.compact:MouseUp("RightButton")
 check(GoldDiggerDB.compact == false and window.normal:IsShown() and not window.compact:IsShown()
-  and window.sizeW == 190 and window.sizeH == 108 + 10 + 3 * 14 and has(windowTexts(), "Haul"),
+  and window.sizeW == 190 and window.sizeH == 108 + 10 + 4 * 14 and has(windowTexts(), "Haul"),
   "a right-click on the bar makes it the normal window again, with its ticker")
 check(has(gd("compact"), "Session window: compact") and GoldDiggerDB.compact == true and window.compact:IsShown(),
   "/gd compact switches to the compact bar")

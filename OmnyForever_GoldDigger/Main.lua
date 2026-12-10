@@ -253,7 +253,7 @@ local function lootItem(message)
   elseif not read.id then read.why = "no item ID in the message"
   elseif not s then read.why = "no Session"
   elseif s.state ~= "running" then read.why = "Session " .. s.state
-  elseif not sessions:AddItem(character, read, prices) then read.why = "no count"
+  elseif not sessions:AddItem(character, read, prices, ns.Game.Now()) then read.why = "no count"
   else
     read.counted = true
     -- The client knows the item now: also value what waited of it (a client
@@ -328,7 +328,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
   elseif event == ns.Game.MONEY_EVENT then
     local message = ...
     local copper = ns.Game.LootedMoney(message)
-    local counted = copper ~= nil and sessions ~= nil and sessions:AddMoney(character, copper)
+    local counted = copper ~= nil and sessions ~= nil and sessions:AddMoney(character, copper, ns.Game.Now())
     lastMoney = { copper = copper, counted = counted }
     if counted then refresh() end
   elseif event == ns.Game.GOLD_EVENT then
@@ -400,7 +400,7 @@ local function debugDump()
       if s[field] ~= nil then parts[#parts + 1] = field .. "=" .. tostring(s[field]) end
     end
     print("  Session = " .. table.concat(parts, ", "))
-    print(string.format("    items = %d (value %s), last Haul events = %d", #s.items, ns.Format.Money(ns.Session.ItemsValue(s)),
+    print(string.format("    items = %d (value %s), Loot Burst lines = %d", #s.items, ns.Format.Money(ns.Session.ItemsValue(s)),
       #ns.Session.Recent(s)))
     print("    " .. summary(s))
   else

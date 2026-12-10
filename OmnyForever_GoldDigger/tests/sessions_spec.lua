@@ -324,17 +324,18 @@ H.test("the saved Sessions' Hauls add up to their total; the current Session is 
   H.eq(sessions:TotalHaul(), 103351)
 end)
 
-H.test("the current Session keeps its last Haul events across a reload", function()
+H.test("the current Session keeps its Loot Burst across a reload", function()
   local db = {}
   local sessions = Sessions.Open(db)
   sessions:Start("Omny Bonk", "Felwood", 1000)
-  sessions:AddMoney("Omny Bonk", 250)
-  sessions:AddItem("Omny Bonk", { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400 })
+  sessions:AddMoney("Omny Bonk", 250, 1050)
+  sessions:AddItem("Omny Bonk", { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400 }, 1051)
   sessions:Leave("Omny Bonk", 1060)
   local again = Sessions.Open(db)
   again:Return("Omny Bonk", false)
-  H.eq(Session.Recent(again:Current("Omny Bonk")),
-    { { id = 14047, link = "[Runecloth]", count = 2, value = 800 }, { money = 250 } })
+  local s = again:Current("Omny Bonk")
+  H.eq({ Session.Recent(s), s.recentAt },
+    { { { id = 14047, link = "[Runecloth]", count = 2, value = 800 }, { money = 250 } }, 1051 })
 end)
 
 H.test("stored Haul events that are none are dropped, a Session stored before they were kept has none", function()
@@ -345,8 +346,12 @@ H.test("stored Haul events that are none are dropped, a Session stored before th
     { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 }, { money = 9 } }
   Sessions.Open({ current = { ["Omny Bonk"] = old, ["Hunty Bonk"] = odd } })
   H.eq(Session.Recent(old), {})
-  H.eq(Session.Recent(odd), { { money = 50 }, { id = 8846, count = 2 },
-    { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 } }, "at most 3, the newest first")
+  H.eq(Session.Recent(odd), { { money = 50 }, { money = 9 }, { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 },
+    { id = 8846, count = 2 } }, "every line that is one")
+  H.eq(odd.recentAt, nil, "no time: the next Haul event starts a new Loot Burst")
+  odd.recentAt = "soon"
+  Sessions.Open({ current = { ["Hunty Bonk"] = odd } })
+  H.eq(odd.recentAt, nil, "a time that is none is dropped")
   local broken = Session.Start(1000)
   broken.recent = 5
   Sessions.Open({ current = { ["Omny Bonk"] = broken } })

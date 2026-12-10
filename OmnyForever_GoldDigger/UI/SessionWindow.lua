@@ -6,8 +6,9 @@
 --     (accent while running, dim while paused) on the left, the running time
 --     (dim) on the right. Below it the Rate big, "/ h" behind it, the Haul in
 --     a row and a thin split bar of its parts; below a thin rule the loot
---     ticker, the Session's last Haul events (the newest on top, the older
---     ones fainter); then a Pause / Resume button and a Stop button.
+--     ticker, the last Loot Burst's 3 most valuable lines (the lower ones
+--     fainter) and "+N more" for the rest; then a Pause / Resume button and
+--     a Stop button.
 --   compact (D3): one line, a stripe and a square for the state, the running
 --     time, the Haul, the Rate in accent, two small buttons (pause / resume
 --     and stop). As wide as its content.
@@ -28,11 +29,12 @@ local HAUL_Y = RATE_Y - 22 -- the Haul row's top (small text, about 10 px)
 local BAR_Y, BAR_H = HAUL_Y - 16, 4 -- the split bar
 local HEIGHT = -BAR_Y + BAR_H + PAD + BUTTON_H + PAD -- D1, without the ticker (108 px)
 -- The loot ticker: a rule RULE_GAP below the split bar, then one line per
--- Haul event. With n events the window is TICKER_TOP + n * LINE_H taller.
+-- line of the Loot Burst (at most Session.RECENT) and one "+N more" line.
+-- With n lines the window is TICKER_TOP + n * LINE_H taller.
 local RULE_GAP, LINE_GAP, LINE_H = 6, 3, 14
 local RULE_Y = BAR_Y - BAR_H - RULE_GAP
 local TICKER_TOP = RULE_GAP + 1 + LINE_GAP -- from the split bar's bottom to the first line
-local LINE_ALPHA = { 1, 0.7, 0.45 } -- the newest line first
+local LINE_ALPHA = { 1, 0.85, 0.7 } -- the most valuable line first
 local VALUE_W = 70 -- the ticker's value column ("+12g 34s 56c" is about 62 px)
 -- The compact bar: its height, the stripe, the gaps, the buttons.
 local COMPACT_H, STRIPE_W, GAP, ICON_BUTTON, BUTTON_GAP = 26, 3, 10, 18, 4
@@ -86,9 +88,10 @@ local function money(copper)
   return Style.Coins(ns.Format.Money(copper))
 end
 
--- One line of the ticker for a Haul event (Session.Recent): looted money as
--- "Money", an item by its name in its quality colour ("x2" for more than
--- one); on the right what it added, "?" while the item is not valued yet.
+-- One line of the ticker for a line of the Loot Burst (Session.Ticker):
+-- its money as "Money", an item by its name in its quality colour ("x2"
+-- for more than one); on the right what it added, "?" while the item is
+-- not valued yet.
 local function fillLine(line, event)
   if event.money then
     line.name:SetText("Money")
@@ -105,6 +108,14 @@ local function fillLine(line, event)
   line.value:SetTextColor(color[1], color[2], color[3])
 end
 
+-- The ticker's last line: "+6 more" and what they added together (faint),
+-- "?" when nothing of them is valued but some wait for their value.
+local function fillMore(line, more)
+  line.name:SetText("+" .. more.lines .. " more")
+  line.value:SetText((more.value > 0 or not more.unvalued) and ("+" .. money(more.value)) or "?")
+  for _, text in ipairs({ line.name, line.value }) do text:SetTextColor(C.faint[1], C.faint[2], C.faint[3]) end
+end
+
 -- The normal window: the title, the Rate, the Haul, the split bar and the
 -- ticker; as tall as D1 plus the ticker's lines.
 local function renderNormal(s, now, color)
@@ -116,13 +127,17 @@ local function renderNormal(s, now, color)
   haulText:SetText(money(ns.Session.Haul(s)))
   splitBar:SetSplit(ns.Session.Split(s))
   pauseButton.label:SetText(s.state == "running" and "Pause" or "Resume")
-  local recent = ns.Session.Recent(s)
+  local shown, more = ns.Session.Ticker(s)
   for i, line in ipairs(lines) do
-    if recent[i] then fillLine(line, recent[i]) end
-    line:SetShown(recent[i] ~= nil)
+    if shown[i] then fillLine(line, shown[i]) end
+    line:SetShown(shown[i] ~= nil)
   end
-  rule:SetShown(#recent > 0)
-  frame:SetSize(WIDTH, HEIGHT + (#recent > 0 and (TICKER_TOP + #recent * LINE_H) or 0))
+  local moreLine = lines[#lines]
+  if more then fillMore(moreLine, more) end
+  moreLine:SetShown(more ~= nil)
+  local n = #shown + (more and 1 or 0)
+  rule:SetShown(n > 0)
+  frame:SetSize(WIDTH, HEIGHT + (n > 0 and (TICKER_TOP + n * LINE_H) or 0))
 end
 
 -- The compact bar: stripe, square, time, Haul, Rate, buttons; as wide as that.
@@ -188,19 +203,19 @@ local function createBody()
   frame.split = splitBar
 end
 
--- The loot ticker below a thin rule: one line per Haul event, name left,
--- value right, the older ones fainter.
+-- The loot ticker below a thin rule: one line per line of the Loot Burst,
+-- name left, value right, the lower ones fainter; then the "+N more" line.
 local function createTicker()
   rule = Style.Rect(normal, C.line)
   rule:SetPoint("TOPLEFT", PAD, RULE_Y)
   rule:SetPoint("TOPRIGHT", -PAD, RULE_Y)
   rule:SetHeight(1)
   frame.rule = rule
-  for i = 1, ns.Session.RECENT do
+  for i = 1, ns.Session.RECENT + 1 do
     local line = CreateFrame("Frame", nil, normal)
     line:SetPoint("TOPLEFT", PAD, BAR_Y - BAR_H - TICKER_TOP - (i - 1) * LINE_H)
     line:SetSize(WIDTH - 2 * PAD, LINE_H)
-    line:SetAlpha(LINE_ALPHA[i] or LINE_ALPHA[#LINE_ALPHA])
+    line:SetAlpha(LINE_ALPHA[i] or 1) -- the "+N more" line is faint by its colour
     line.name = Style.Text(line, "GameFontHighlightSmall", C.text)
     line.name:SetPoint("LEFT")
     line.name:SetWidth(WIDTH - 2 * PAD - VALUE_W - 6)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **GoldDigger 0.10.0**: the Session window's loot ticker shows your last loot burst (everything looted within a few seconds, such as a whole pull) merged per item and sorted by value, the 3 most valuable on top and "+N more" for the rest, so a good drop no longer scrolls away behind the trash.
 - **DustBuster 0.5.1** (new, `/dust`): disenchant, vendor or auction house? Every green, blue and epic armor and weapon gets a Verdict in its tooltip and a Badge on its icon in the bags ("DE", "V", "AH", "?"), priced from Auctionator's last scan minus the 5 % cut. A character who cannot disenchant an item sees Verdicts only on items that are not bound, naming the Enchanter of the account who can. Every Disenchant is logged with its Gain over the vendor price (Session, today, total), and your own measured rates replace the default table per item level band once you have enough Disenchants.
 
 ## v0.9.0-beta2

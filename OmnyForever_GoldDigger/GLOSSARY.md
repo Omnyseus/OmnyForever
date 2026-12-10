@@ -16,6 +16,10 @@ _Avoid_: Profit, income, earnings, loot
 What one looted item is worth: its auction house price when it can be traded and a price is known, otherwise its vendor price; never less than its vendor price.
 _Avoid_: Price, worth, market value
 
+**Loot Burst**:
+The Haul events of a **Session** that follow one another with no more than five seconds between them, such as looting a whole pull at once. The Session window shows the latest one, merged per item and sorted by value.
+_Avoid_: Pull, batch, wave
+
 **Rate**:
 A **Session**'s **Haul** per hour of its running time. Paused time does not count.
 _Avoid_: Gold per hour, GPH, speed

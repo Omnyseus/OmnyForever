@@ -45,14 +45,16 @@ local function isEvent(e)
     and (e.value == nil or type(e.value) == "number")
 end
 
--- Keeps of a current Session's last Haul events those that are events, at
--- most Session.RECENT; a Session stored before 0.9.0 gets an empty list.
+-- Keeps of a current Session's Loot Burst the lines that are lines; a
+-- Session stored before 0.9.0 gets an empty list, a time that is none is
+-- dropped (the next Haul event then starts a new Loot Burst).
 local function mendRecent(s)
   local recent = {}
   for _, e in ipairs(type(s.recent) == "table" and s.recent or {}) do
-    if isEvent(e) and #recent < Session.RECENT then recent[#recent + 1] = e end
+    if isEvent(e) then recent[#recent + 1] = e end
   end
   s.recent = recent
+  if type(s.recentAt) ~= "number" then s.recentAt = nil end
 end
 
 -- The Sessions kept in `db` (GoldDiggerDB); what is missing or broken there
@@ -103,14 +105,14 @@ function Sessions:Resume(character, now)
   return s ~= nil and Session.Resume(s, now)
 end
 
-function Sessions:AddMoney(character, copper)
+function Sessions:AddMoney(character, copper, now)
   local s = self:Current(character)
-  return s ~= nil and Session.AddMoney(s, copper)
+  return s ~= nil and Session.AddMoney(s, copper, now)
 end
 
-function Sessions:AddItem(character, item, prices)
+function Sessions:AddItem(character, item, prices, now)
   local s = self:Current(character)
-  return s ~= nil and Session.AddItem(s, item, prices)
+  return s ~= nil and Session.AddItem(s, item, prices, now)
 end
 
 -- Calls fn with every Session of the account, current and saved.
