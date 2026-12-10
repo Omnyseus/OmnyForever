@@ -63,6 +63,16 @@ H.test("without the bound state, the bind type decides (when picked up and quest
   H.eq(A.Of({ id = 1, class = 4, quality = 2, level = 41, vendor = 100, bind = 2 }, ctx({})).result.verdict, "disenchant")
 end)
 
+H.test("a Bucket with Own Rates in use: valued by them, and the tooltip says own rates, n", function()
+  local own = { materials = { { id = 11137, chance = 1, min = 4, max = 4, avg = 4 } }, verified = true }
+  local a = A.Of(MANTLE, ctx({ skill = 150, bound = true, pick = function(bucket)
+    assert(bucket.key == "2:armor:41-45")
+    return own, 31
+  end }))
+  -- 0.95 × 4 × 1500 = 5700
+  H.eq({ a.result.disenchant, a.context.own }, { 5700, 31 })
+end)
+
 H.test("an item that cannot be disenchanted has no Verdict", function()
   H.eq(A.Of({ id = 2, class = 15, quality = 2, level = 41, vendor = 100 }, ctx({ skill = 300 })), nil)
 end)

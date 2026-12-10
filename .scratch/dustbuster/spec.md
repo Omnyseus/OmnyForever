@@ -76,7 +76,7 @@ A new Omny Forever Module, **DustBuster** (violet `#A335EE`, `/dust`). For every
 - **Own Rates**:
   - For each Bucket, n Disenchants. A Material's chance is the share of Disenchants that gave it; its average amount is the mean when it came.
   - They are used when the setting "Use own rates" is on (default on) and n ≥ **Sample Size** (default 30, setting 5–500).
-  - A Material outside the Default Table's Yield for its Bucket marks the Bucket "table may be wrong".
+  - A Material outside the Default Table's Yield for its Bucket marks the Bucket "table may be wrong" (naming the Material) and is said in chat when that Disenchant happens.
 - **Module Tab**: the Gain (Session / Today / Total, with counts), the newest Disenchants, the Enchanters, the settings, and the Buckets with Own Rates (n, used or not, "table may be wrong").
 - **Minimap Button tooltip**: "Today +1g 20s (14 disenchants)".
 - **Not in v1**:

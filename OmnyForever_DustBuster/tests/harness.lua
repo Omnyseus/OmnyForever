@@ -2,7 +2,7 @@
 -- the WoW client does: each file receives (addonName, ns).
 local H = { passed = 0, failed = 0 }
 
-H.CORE = { "Core/Table.lua", "Core/Money.lua", "Core/Verdict.lua", "Core/Who.lua", "Core/Lines.lua", "Core/Appraise.lua", "Core/Enchanters.lua", "Core/Badge.lua", "Core/Log.lua", "Core/Watch.lua" }
+H.CORE = { "Core/Table.lua", "Core/Money.lua", "Core/Verdict.lua", "Core/Who.lua", "Core/Lines.lua", "Core/Appraise.lua", "Core/Enchanters.lua", "Core/Badge.lua", "Core/Log.lua", "Core/Watch.lua", "Core/Rates.lua" }
 
 function H.loadCore()
   local ns = {}

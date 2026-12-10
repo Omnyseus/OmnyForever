@@ -464,4 +464,42 @@ check(has(texts, "3x Vision Dust, Lesser Nether Essence") and has(texts, "+31s 8
   "the tab lists the newest Disenchants with their Materials and Gain")
 check(has(texts, "2 disenchants"), "the tab's Gain cards")
 
+-- Own Rates (ticket 05), through the tab's own controls.
+local function button(label)
+  for _, w in ipairs(widgets) do
+    if w.kind == "Button" and w.label and w.label.text == label and w.scripts.OnClick then return w end
+  end
+end
+local function shownTexts()
+  local out = {}
+  for _, w in ipairs(widgets) do if w.kind == "FontString" and w.text then out[#out + 1] = w.text end end
+  return out
+end
+check(DustBusterDB.settings.useOwn == true and DustBusterDB.settings.sampleSize == 30, "Own Rates: on, Sample Size 30 by default")
+for _ = 1, 8 do button("-").scripts.OnClick(button("-")) end
+check(DustBusterDB.settings.sampleSize == 5, "the Sample Size goes down in steps of 5, not below 5")
+local mantleTip = hover({ id = 9881, lines = {} })
+check(has(mantleTip, "default table, verified"), "2 Disenchants of the Bucket: still the Default Table")
+for _ = 1, 3 do disenchant({ loot = { { id = 11137, count = 4 } } }) end
+mantleTip = hover({ id = 9881, lines = {} })
+check(has(mantleTip, "own rates, n=5"), "5 Disenchants of the Bucket: its Own Rates, n=5 (" .. tostring(mantleTip[5]) .. ")")
+-- Vision Dust in all 5 (3, 1, 4, 4, 4: avg 3.2), Lesser Nether Essence in 1 of 5.
+check(mantleTip[1] == "DustBuster: Disenchant | +15s 71c",
+  "valued by them: 0.95 × (1 × 3.2 × 15s + 0.2 × 25s) - 34s 64c (" .. tostring(mantleTip[1]) .. ")")
+local switch = button("Use own rates")
+switch.scripts.OnClick(switch)
+check(DustBusterDB.settings.useOwn == false and has(hover({ id = 9881, lines = {} }), "default table, verified"),
+  "Use own rates off: back to the Default Table")
+switch.scripts.OnClick(switch)
+chat = {}
+disenchant({ loot = { { id = 11176, count = 1 } } })
+check(chatHas("Dream Dust from Green armor 41-45 is not in the Default Table"), "a surprising Material is said in chat at once")
+button("Own Rates").scripts.OnClick(button("Own Rates"))
+local rateTexts = shownTexts()
+check(has(rateTexts, "Green armor 41-45") and has(rateTexts, "n=6, used"), "the Own Rates view lists the Bucket, n and used")
+check(has(rateTexts, "table may be wrong (Dream Dust)"), "Dream Dust from green armor 41-45: table may be wrong, naming it")
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Own Rates: on, Sample Size 5, 1 Buckets with Disenchants"), "/dust debug: the Own Rates settings")
+
 io.write("\nsmoke passed\n")

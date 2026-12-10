@@ -13,7 +13,8 @@ Verdict.CUT = 0.05
 -- Unknown; a less likely one without a price counts as nothing.
 Verdict.NEEDED_CHANCE = 0.10
 
--- The Disenchant Value of a Yield with price(id) → copper or nil:
+-- The Disenchant Value of a Yield (a Material's amount: its mean `avg` when
+-- measured, else the middle of its range) with price(id) → copper or nil:
 -- value (whole copper, rounded down) or nil, the ids of the needed Materials
 -- without a price, the ids of the unneeded ones without a price.
 function Verdict.DisenchantValue(yield, price)
@@ -21,7 +22,7 @@ function Verdict.DisenchantValue(yield, price)
   for _, m in ipairs(yield.materials) do
     local p = price(m.id)
     if type(p) == "number" then
-      sum = sum + m.chance * (m.min + m.max) / 2 * p
+      sum = sum + m.chance * (m.avg or (m.min + m.max) / 2) * p
     elseif m.chance >= Verdict.NEEDED_CHANCE then
       missing[#missing + 1] = m.id
     else

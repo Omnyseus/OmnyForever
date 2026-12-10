@@ -140,6 +140,22 @@ function Table.RequiredSkill(level)
   return 25 * (math.floor((level - 21) / 5) + 1)
 end
 
+local QUALITY_NAMES = { [GREEN] = "Green", [BLUE] = "Blue", [EPIC] = "Epic" }
+
+-- A Bucket key's parts { quality, kind, lo, hi } (zeros and "" when it is
+-- no key).
+function Table.KeyParts(key)
+  local q, kind, lo, hi = tostring(key):match("^(%d+):(%a+):(%d+)%-(%d+)$")
+  return { quality = tonumber(q) or 0, kind = kind or "", lo = tonumber(lo) or 0, hi = tonumber(hi) or 0 }
+end
+
+-- A Bucket's name for the tab: "Green armor 41-45".
+function Table.BucketName(key)
+  local p = Table.KeyParts(key)
+  if p.kind == "" then return tostring(key) end
+  return (QUALITY_NAMES[p.quality] or ("Quality " .. p.quality)) .. " " .. p.kind .. " " .. p.lo .. "-" .. p.hi
+end
+
 -- A Material's English name, nil for an unknown id.
 function Table.MaterialName(id)
   return NAMES[id]

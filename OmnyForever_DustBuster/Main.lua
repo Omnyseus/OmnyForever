@@ -40,6 +40,45 @@ function App.Enchanters()
   return ns.Enchanters.List(db and db.enchanters)
 end
 
+-- Own Rates ------------------------------------------------------------------------------
+
+-- The Own Rates of every Bucket (Core/Rates.lua), worked out from the
+-- Disenchants when first needed and again after each new one.
+local rateIndex
+
+function App.RateIndex()
+  rateIndex = rateIndex or ns.Rates.Index(db and db.disenchants)
+  return rateIndex
+end
+
+-- The settings { useOwn, sampleSize }.
+function App.Settings()
+  return db and db.settings or ns.Rates.Settings(nil)
+end
+
+local function settingsChanged()
+  ns.Tab.Refresh()
+  ns.Badges.Repaint()
+end
+
+-- Switches "Use own rates" on or off.
+function App.SetUseOwn(on)
+  if not db then return end
+  db.settings.useOwn = on and true or false
+  settingsChanged()
+end
+
+-- Sets the Sample Size, kept within its limits.
+function App.SetSampleSize(n)
+  if not db then return end
+  db.settings.sampleSize = ns.Rates.SampleSize(n)
+  settingsChanged()
+end
+
+local function pick(bucket)
+  return ns.Rates.Pick(App.RateIndex(), bucket, App.Settings())
+end
+
 -- What Core/Appraise.lua makes of item `id` (bound: true/false from the
 -- tooltip or the bag slot, nil = not known); nil when it gets no Verdict or
 -- the client does not know the item yet.
@@ -48,7 +87,7 @@ function App.Appraise(id, bound)
   if not item then return nil end
   item.id = item.id or id
   local others = ns.Enchanters.Others(db and db.enchanters, Game.Character())
-  return ns.Appraise.Of(item, { bound = bound, skill = App.skill, enchanters = others, price = Auction.Price, age = Auction.Age,
+  return ns.Appraise.Of(item, { bound = bound, skill = App.skill, enchanters = others, pick = pick, price = Auction.Price, age = Auction.Age,
     noPrices = not Auction.Available() })
 end
 
@@ -100,8 +139,18 @@ local function logDisenchant(done)
   local d = ns.Log.Disenchant({ at = Game.Now(), day = Game.Today(), character = Game.Character(), item = item,
     materials = materials })
   ns.Log.Add(db.disenchants, d)
+  rateIndex = nil
+  -- A Material the Default Table does not list for the Bucket: said at once, as the table may be wrong.
+  local surprising = ns.Rates.Surprising(d.bucket, d.materials)
+  if #surprising > 0 then
+    local names = {}
+    for i, id in ipairs(surprising) do names[i] = ns.Table.MaterialName(id) or ("item " .. id) end
+    App.Print(table.concat(names, ", ") .. " from " .. ns.Table.BucketName(d.bucket)
+      .. " is not in the Default Table: the table may be wrong (see Own Rates in /dust).")
+  end
   outcome("logged, Gain " .. ns.Money.Signed(d.gain))
   ns.Tab.Refresh()
+  ns.Badges.Repaint()
 end
 
 -- A loot window opened: it may end a Disenchant.
@@ -163,9 +212,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
     DustBusterDB = type(DustBusterDB) == "table" and DustBusterDB or {}
     db = DustBusterDB
     db.version = 1
-    for _, key in ipairs({ "enchanters", "disenchants", "sessions" }) do
+    for _, key in ipairs({ "enchanters", "disenchants", "sessions", "settings" }) do
       if type(db[key]) ~= "table" then db[key] = {} end
     end
+    db.settings = ns.Rates.Settings(db.settings)
+    rateIndex = nil
   end
   readSkill()
 end)
@@ -191,6 +242,10 @@ local function debugDump(link)
   local loot = {}
   for _, m in ipairs(seen.loot or {}) do loot[#loot + 1] = m.count .. "x " .. m.id end
   print("  last loot window = " .. (seen.loot and (#loot > 0 and table.concat(loot, ", ") or "empty") or "none seen"))
+  local settings = App.Settings()
+  local buckets = ns.Rates.Buckets(App.RateIndex())
+  print(string.format("  Own Rates: %s, Sample Size %d, %d Buckets with Disenchants", settings.useOwn and "on" or "off",
+    settings.sampleSize, #buckets))
   local t = App.Totals()
   print(string.format("  Gain: Session %s (%d), today %s (%d), total %s (%d)", ns.Money.Signed(t.session.gain),
     t.session.count, ns.Money.Signed(t.today.gain), t.today.count, ns.Money.Signed(t.total.gain), t.total.count))

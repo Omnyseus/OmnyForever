@@ -88,3 +88,22 @@ A Battleground Situation, a bigger Hub (840×560) for every Module, and Situatio
   10. **Delete**: the popup over the tab names the gear; Cancel keeps it; Delete removes it from the list, the footer and the tooltip, the next one is selected. Esc with the popup open closes the Hub.
   11. **+ Preset**: after deleting a Preset "+ Preset (1)"; the menu lists it; a click outside closes the menu; choosing it brings it back with its Conditions, empty gear, at its default place, selected; greyed out again with none deleted. Open World shows FIXED, no Rename / Delete / Up / Down.
   12. **Reload**: `/reload` keeps own Situations (names, Conditions, gear, order), deletions and re-added Presets.
+
+# DustBuster (grilled 2026-12-10)
+
+New Module `OmnyForever_DustBuster`: for every green, blue and epic armor and weapon the Verdict Disenchant / Vendor / Auction (priced from Auctionator, minus the 5 % cut) in its tooltip and as a Badge in the bags; the account's Enchanters; every Disenchant logged with its Gain; Own Rates per Bucket. Spec: [.scratch/dustbuster/spec.md](../.scratch/dustbuster/spec.md), tickets in [.scratch/dustbuster/issues/](../.scratch/dustbuster/issues/), terms: [GLOSSARY](../OmnyForever_DustBuster/GLOSSARY.md).
+
+## All tickets built ✅ (2026-12-10, tests green, **not yet verified in game**)
+- 01 Verdict in the tooltip (0.1.0, 570e2e2) · 02 Enchanters (0.2.0, bf989f5) · 03 Badge (0.3.0, d77dd29) · 04 Disenchants and Gain (0.4.0, 374279c) · 05 Own Rates (0.5.0). Details and decisions in each ticket's Comments.
+- Default Table: Classic's table by item level, **not** shifted (Wowhead Forever matches it: green 36-65, blue 41-65, epic 56-90 verified; the rest assumed). Required Skill per item level unverified on Forever.
+- In-game check (after `install.ps1` and a client restart; `/dust` opens the tab, `/dust debug` prints what the client gives, `/dust <item link>` one item's Verdict):
+  1. **Overview / tab**: DustBuster listed (violet), its tab shows the skill line, Gain cards, Enchanters, Own Rates settings.
+  2. **Tooltip**: a green armor ilvl 36-50 in the bags: Verdict line, values, "default table, verified", price age; compare once with Auctionator's prices by hand (e.g. Sorcerer Mantle). A ring/cloak counts (armor); grey, white, bags, recipes get nothing.
+  3. **Without enchanting** (an alt): a soulbound green shows nothing, a BoE green its Verdict and "<Enchanter> can disenchant it" (after the Enchanter logged in once) or "no enchanter has skill N yet".
+  4. **Badges** (EllesmereUIBags): DE / V / AH / ? top right, item level, count, bind text and protect lock still readable; moving an item moves the Badge; List view; no Badges in the bank; after an AH scan "?" turns into a Verdict.
+  5. **Disenchant** a green (auto loot on and off): `/dust debug` shows "last cast on item N, logged, Gain …" and the loot window; the tab lists it with Materials and Gain; the Minimap Button tooltip shows "Today …". A cancelled cast logs nothing. Report the event order if a Disenchant is not logged (the debug line says why).
+  6. **Session / day**: `/reload` keeps the Session; a relog starts it at 0, Today stays.
+  7. **Own Rates**: Sample Size to 5, disenchant 5 items of one Bucket: the tooltip of the next says "own rates, n=5"; switch off → "default table"; the Own Rates view lists the Bucket; a surprising Material is said in chat.
+  8. **`/dust` free**: no other AddOn answers it (checked against the installed AddOns 2026-12-10).
+  9. **Unverified facts** to note in the spec: `C_SkillInfo.GetSkillLineInfoByID(333).rank` gives the skill; the Required Skill (a "skill too low" error on an item the tooltip offers); `isLocked` names the disenchanted item; `GetLootSlotInfo`'s third result is the count.
+
