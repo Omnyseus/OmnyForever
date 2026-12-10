@@ -123,6 +123,61 @@ function Game.Character()
   return name
 end
 
+-- The spell Disenchant.
+Game.DISENCHANT_SPELL = 13262
+
+-- The game clock in seconds (GetTime), for the time between a cast and its
+-- loot; 0 when the client gives none.
+function Game.Clock()
+  local ok, t = pcall(GetTime)
+  if ok and readable(t, "number") then return t end
+  return 0
+end
+
+-- The local calendar day "YYYY-MM-DD"; nil when the client gives none.
+function Game.Today()
+  local ok, d = pcall(date, "%Y-%m-%d")
+  if ok then return readable(d, "string") end
+end
+
+-- The ID of the bag item the client has locked (the one a cast like
+-- Disenchant is on): the first locked Disenchantable Item in bags 0-4, else
+-- the first locked item at all (one whose info is not loaded yet); nil when
+-- none. Another item locked at the same time (being moved) may be taken.
+function Game.LockedItem()
+  if not (C_Container and type(C_Container.GetContainerNumSlots) == "function"
+    and type(C_Container.GetContainerItemInfo) == "function") then return nil end
+  local first
+  for bag = 0, 4 do
+    local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
+    for slot = 1, (okN and readable(n, "number")) or 0 do
+      local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+      if ok and type(info) == "table" and readable(info.isLocked, "boolean") then
+        local id = readable(info.itemID, "number")
+        if id and ns.Table.Bucket(Game.Item(id)) then return id end
+        first = first or id
+      end
+    end
+  end
+  return first
+end
+
+-- What the open loot window holds: { { id, count }, ... } (items only, no
+-- money); empty when there is none or it cannot be read.
+function Game.LootMaterials()
+  local out = {}
+  if type(GetNumLootItems) ~= "function" then return out end
+  local okN, n = pcall(GetNumLootItems)
+  for i = 1, (okN and readable(n, "number")) or 0 do
+    local okLink, link = pcall(GetLootSlotLink, i)
+    local okInfo, _, _, count = pcall(GetLootSlotInfo, i)
+    link = okLink and readable(link, "string")
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if id then out[#out + 1] = { id = id, count = (okInfo and readable(count, "number")) or 1 } end
+  end
+  return out
+end
+
 -- Seconds since 1970 (time()); 0 when the client gives none.
 function Game.Now()
   local ok, now = pcall(time)

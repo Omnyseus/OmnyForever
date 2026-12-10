@@ -352,4 +352,116 @@ SlashCmdList.DUSTBUSTER("debug")
 check(chatHas("Badges on: EllesmereUIBags = true, Blizzard bags = true"), "/dust debug: which bags have Badges")
 _G.EUI_Bags, _G.ContainerFrame1 = nil, nil
 
+-- Disenchants and Gain (ticket 04). The Enchanter disenchants the Mantle in bag 1 slot 3.
+local gameClock = 1000
+_G.GetTime = function() return gameClock end
+local today = "2026-12-10"
+_G.date = function(fmt) if fmt == "%Y-%m-%d" then return today end return "" end
+local clockNow = 1765000000
+_G.time = function() return clockNow end
+local bagItems = { ["1:3"] = { itemID = 9881, isBound = true } }
+_G.C_Container = {
+  GetContainerNumSlots = function(bag) return bag <= 4 and 16 or 0 end,
+  GetContainerItemInfo = function(bag, slot) return bagItems[bag .. ":" .. slot] end,
+}
+local loot = {}
+_G.GetNumLootItems = function() return #loot end
+_G.GetLootSlotLink = function(i) return loot[i] and "|Hitem:" .. loot[i].id .. "::|h[x]|h" end
+_G.GetLootSlotInfo = function(i) return 1, "x", loot[i] and loot[i].count end
+local function disenchant(opts)
+  bagItems["1:3"].isLocked = true
+  fireEvent("UNIT_SPELLCAST_START", "player", "cast-1", opts.spell or 13262)
+  gameClock = gameClock + 3
+  if opts.interrupt then
+    fireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "cast-1", 13262)
+  else
+    fireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", opts.spell or 13262)
+  end
+  bagItems["1:3"].isLocked = nil
+  gameClock = gameClock + (opts.lootAfter or 0.5)
+  loot = opts.loot
+  fireEvent("LOOT_READY")
+  fireEvent("LOOT_OPENED")
+  loot = {}
+end
+
+playerName, surname, skill = "Ench", "Smith", 160
+_G.Auctionator = auctionator
+login()
+check(DustBusterDB.sessions["Ench Smith"] == clockNow, "the Session starts at login")
+disenchant({ loot = { { id = 11137, count = 3 }, { id = 11174, count = 1 } } })
+local logged = DustBusterDB.disenchants
+check(#logged == 1, "a Disenchant is logged once, though both loot events fire")
+-- 0.95 × (3 × 1500 + 2500) = 6650; minus the vendor price 3464 = 3186
+check(logged[1].gain == 3186 and logged[1].itemID == 9881 and logged[1].bucket == "2:armor:41-45"
+  and logged[1].character == "Ench Smith" and logged[1].day == today, "its item, Bucket, character, day and Gain (+31s 86c)")
+check(logged[1].materials[1].price == 1500, "its Materials with the prices at that moment")
+disenchant({ interrupt = true, loot = { { id = 11137, count = 2 } } })
+check(#logged == 1, "an interrupted cast logs nothing")
+disenchant({ spell = 7411, loot = { { id = 11137, count = 2 } } })
+check(#logged == 1, "another spell logs nothing")
+disenchant({ lootAfter = 9, loot = { { id = 11137, count = 2 } } })
+check(#logged == 1, "loot long after the cast logs nothing")
+gameClock = gameClock + 1
+loot = { { id = 2589, count = 4 } }
+fireEvent("LOOT_OPENED")
+loot = {}
+check(#logged == 1, "a corpse's loot window logs nothing")
+disenchant({ loot = { { id = 11137, count = 1 } } })
+check(#logged == 2 and logged[2].gain == math.floor(0.95 * 1500) - 3464, "a second Disenchant, at a loss")
+-- The loot window before the cast's success.
+bagItems["1:3"].isLocked = true
+fireEvent("UNIT_SPELLCAST_START", "player", "cast-2", 13262)
+bagItems["1:3"].isLocked = nil
+loot = { { id = 11137, count = 2 } }
+fireEvent("LOOT_READY")
+loot = {}
+fireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 13262)
+check(#logged == 3, "loot before the cast's success: logged at the success")
+table.remove(logged)
+fireEvent("UNIT_SPELLCAST_START", SECRET, "cast-3", SECRET)
+check(true, "a secret unit or spell: ignored, no error")
+
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("last cast on item 9881, logged, Gain -6s 14c") and chatHas("last loot window = 2x 11137"),
+  "/dust debug: the last cast's item and outcome, the last loot window")
+
+-- The totals: a reload keeps the Session, a new login starts a new one; today and total stay.
+fireEvent("PLAYER_LOGOUT")
+login()
+_G.GameTooltip.AddLine = nil
+local tipLines = {}
+_G.GameTooltip.AddLine = function(_, text) tipLines[#tipLines + 1] = text end
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Gain: Session +11s 47c (2), today +11s 47c (2), total +11s 47c (2)"), "/dust debug: the Gain totals")
+clockNow = clockNow + 3600
+widgets, postCalls = {}, {}
+_G.OmnyForever = nil
+loadAddOn("../OmnyForever/", "OmnyForever")
+loadAddOn("", "OmnyForever_DustBuster")
+fireEvent("PLAYER_LOGIN")
+fireEvent("PLAYER_ENTERING_WORLD", true, false)
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Gain: Session 0c (0), today +11s 47c (2)"), "a new login: the Session starts at 0, today stays")
+today = "2026-12-11"
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("today 0c (0), total +11s 47c (2)"), "the next day: today starts at 0, the total stays")
+today = "2026-12-10"
+
+-- The Minimap Button tooltip section and the tab.
+if OmnyForeverMinimapButton and OmnyForeverMinimapButton.scripts.OnEnter then
+  OmnyForeverMinimapButton.scripts.OnEnter(OmnyForeverMinimapButton)
+  check(has(tipLines, "Today +11s 47c (2 disenchants)"), "the Minimap Button tooltip: today's Gain")
+end
+OmnyForever.OpenHub("DustBuster")
+local texts = {}
+for _, w in ipairs(widgets) do if w.kind == "FontString" and w.text then texts[#texts + 1] = w.text end end
+check(has(texts, "3x Vision Dust, Lesser Nether Essence") and has(texts, "+31s 86c") and has(texts, ITEMS[9881][2]),
+  "the tab lists the newest Disenchants with their Materials and Gain")
+check(has(texts, "2 disenchants"), "the tab's Gain cards")
+
 io.write("\nsmoke passed\n")
