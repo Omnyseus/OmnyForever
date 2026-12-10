@@ -64,14 +64,19 @@ function Game.TooltipBound(data)
   return nil
 end
 
--- Whether the item in bag slot (bag, slot) is bound; nil when unknown.
-function Game.SlotBound(bag, slot)
+-- The item in bag slot (bag, slot), as a bag slot's info gives it
+-- ({ itemID, isBound }, from the client or from EllesmereUIBags): its ID
+-- and whether it is bound; nil for what is empty, unknown or secret.
+function Game.SlotInfo(info)
+  if type(info) ~= "table" or Game.IsSecret(info) then return nil end
+  return readable(info.itemID, "number"), readable(info.isBound, "boolean")
+end
+
+-- The item in bag slot (bag, slot): its ID and whether it is bound (see SlotInfo).
+function Game.Slot(bag, slot)
   if not (C_Container and type(C_Container.GetContainerItemInfo) == "function") then return nil end
   local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-  if ok and type(info) == "table" then
-    local bound = readable(info.isBound, "boolean")
-    return bound
-  end
+  if ok then return Game.SlotInfo(info) end
 end
 
 -- The character's enchanting skill: a number, nil when it has none or the

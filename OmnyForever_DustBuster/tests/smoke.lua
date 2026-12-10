@@ -63,6 +63,12 @@ end
 _G.UISpecialFrames, _G.tinsert = {}, table.insert
 _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
 _G.C_Timer = { After = function() end }
+_G.hooksecurefunc = function(a, b, c)
+  local t, name, fn = a, b, c
+  if type(a) == "string" then t, name, fn = _G, a, b end
+  local orig = t[name]
+  t[name] = function(...) local r = { orig(...) }; fn(...); return unpack(r) end
+end
 _G.C_AddOns = {
   GetNumAddOns = function() return 0 end,
   GetAddOnInfo = function() end, IsAddOnLoaded = function() end, GetAddOnDependencies = function() end,
@@ -122,6 +128,7 @@ end }
 local PRICES = { [11137] = 1500, [11174] = 2500, [11177] = 1500, [14344] = 30000, [20725] = 200000 }
 local AGES = { [11137] = 1, [11174] = 3, [11177] = 0, [14344] = 2, [20725] = 9 }
 local callers = {}
+local dbUpdate -- what DustBuster asked Auctionator to call after a scan
 local auctionator = { API = { v1 = {
   GetAuctionPriceByItemID = function(caller, id)
     assert(type(caller) == "string" and type(id) == "number", "usage")
@@ -132,7 +139,7 @@ local auctionator = { API = { v1 = {
     assert(type(caller) == "string" and type(id) == "number", "usage")
     return AGES[id]
   end,
-  RegisterForDBUpdate = function(caller, fn) assert(type(fn) == "function") end,
+  RegisterForDBUpdate = function(caller, fn) assert(type(fn) == "function"); dbUpdate = fn end,
 } } }
 
 -- Load ---------------------------------------------------------------------------------
@@ -279,5 +286,70 @@ OmnyForever.OpenHub("DustBuster")
 local shown = {}
 for _, w in ipairs(widgets) do if w.kind == "FontString" and w.text then shown[#shown + 1] = w.text end end
 check(has(shown, "Ench Smith") and has(shown, "160") and has(shown, "Enchanting 30"), "the tab lists the Enchanters and the skill")
+
+-- Badges (ticket 03): EllesmereUIBags' overlay API and Blizzard's bags, both
+-- there at login.
+local painters = {}
+_G.EUI_Bags = { RegisterItemOverlayIcon = function(name, fn) painters[name] = fn end }
+local bagSlots = {}
+_G.C_Container = { GetContainerItemInfo = function(bag, slot) return bagSlots[bag .. ":" .. slot] end }
+local blizzBag = newWidget("Frame"); blizzBag.id = 0
+local blizzButton = newWidget("Button", blizzBag); blizzButton.id = 7
+_G.ContainerFrame1 = { Items = { blizzButton }, UpdateItems = function() end }
+playerName, surname, skill = "Ench", "Smith", 160
+login()
+check(type(painters.DustBuster) == "function", "Badges: registered with EllesmereUIBags' overlay API")
+-- The Badge of a button: its text widget on the host (EllesmereUI: the text overlay), or nil.
+local function badgeOf(host)
+  for _, w in ipairs(widgets) do
+    if w.kind == "FontString" and w.parent == host then return w.shown and w.text or nil end
+  end
+end
+local eBtn = newWidget("Button"); eBtn._textOverlay = newWidget("Frame", eBtn)
+painters.DustBuster(eBtn, { bag = 0, slot = 1, info = { itemID = 9881, isBound = true }, itemLink = ITEMS[9881][2] })
+check(badgeOf(eBtn._textOverlay) == "DE", "EllesmereUIBags: Sorcerer Mantle shows DE on the text overlay")
+painters.DustBuster(eBtn, { bag = 0, slot = 1, info = { itemID = 2589, isBound = false } })
+check(badgeOf(eBtn._textOverlay) == nil, "the slot now holds Linen Cloth: no Badge")
+painters.DustBuster(eBtn, { bag = 0, slot = 0 })
+check(badgeOf(eBtn._textOverlay) == nil, "a placeholder slot: no Badge")
+local bankBtn = newWidget("Button"); bankBtn._textOverlay = newWidget("Frame", bankBtn)
+painters.DustBuster(bankBtn, { bag = -1, slot = 3, info = { itemID = 9881, isBound = true } })
+check(badgeOf(bankBtn._textOverlay) == nil, "the bank: no Badge")
+painters.DustBuster(bankBtn, { bag = 0, slot = 3, info = { itemID = SECRET, isBound = SECRET } })
+check(badgeOf(bankBtn._textOverlay) == nil, "a secret item ID from EllesmereUI: no Badge, no error")
+painters.DustBuster(eBtn, { bag = 2, slot = 4, info = { itemID = 9881, isBound = true } })
+_G.Auctionator = nil
+dbUpdate()
+check(badgeOf(eBtn._textOverlay) == "?", "prices gone and Auctionator's update called: the Badge repaints to ?")
+_G.Auctionator = auctionator
+PRICES[9881] = 90000
+dbUpdate()
+check(badgeOf(eBtn._textOverlay) == "DE", "a soulbound item is never AH, whatever its price")
+painters.DustBuster(eBtn, { bag = 2, slot = 4, info = { itemID = 9881, isBound = false } })
+check(badgeOf(eBtn._textOverlay) == "AH", "the same item unbound and worth more as it is: AH")
+PRICES[9881] = nil
+skill = nil
+playerName, surname = "Omny", "Bonk"
+fireEvent("SKILL_LINES_CHANGED")
+painters.DustBuster(eBtn, { bag = 2, slot = 4, info = { itemID = 9881, isBound = true } })
+check(badgeOf(eBtn._textOverlay) == nil, "a character who cannot disenchant it: no Badge on a soulbound item")
+-- An item the client does not know yet gets its Badge when its data arrives.
+local late = ITEMS[12927]; ITEMS[12927] = nil
+painters.DustBuster(eBtn, { bag = 1, slot = 2, info = { itemID = 12927, isBound = false } })
+check(badgeOf(eBtn._textOverlay) == nil, "an item not loaded yet: no Badge yet")
+ITEMS[12927] = late
+fireEvent("GET_ITEM_INFO_RECEIVED", 12927, true)
+check(badgeOf(eBtn._textOverlay) == "DE", "its data arrives: the Badge shows")
+-- Blizzard's bags.
+bagSlots["0:7"] = { itemID = 9881, isBound = false }
+ContainerFrame1:UpdateItems()
+check(badgeOf(blizzButton) == "DE", "Blizzard's bags: the Badge on the item button")
+bagSlots["0:7"] = nil
+ContainerFrame1:UpdateItems()
+check(badgeOf(blizzButton) == nil, "Blizzard's bags: emptied slot, no Badge")
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Badges on: EllesmereUIBags = true, Blizzard bags = true"), "/dust debug: which bags have Badges")
+_G.EUI_Bags, _G.ContainerFrame1 = nil, nil
 
 io.write("\nsmoke passed\n")

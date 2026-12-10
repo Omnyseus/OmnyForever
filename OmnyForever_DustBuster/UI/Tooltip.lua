@@ -19,7 +19,10 @@ local function slotBound(tooltip)
     return nil
   end
   local okBag, bag = pcall(parent.GetID, parent)
-  if okBag and type(bag) == "number" and bag >= 0 and bag <= 4 then return ns.Game.SlotBound(bag, slot) end
+  if okBag and type(bag) == "number" and bag >= 0 and bag <= 4 then
+    local _, bound = ns.Game.Slot(bag, slot)
+    return bound
+  end
 end
 
 local function onItemTooltip(tooltip, data)

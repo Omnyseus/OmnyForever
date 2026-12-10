@@ -29,6 +29,7 @@ local function readSkill()
   local character = Game.Character()
   if db and character and answered then ns.Enchanters.Note(db.enchanters, character, skill, Game.Now()) end
   ns.Tab.Refresh()
+  ns.Badges.Repaint()
 end
 
 -- The account's Enchanters, highest skill first (Core/Enchanters.lua).
@@ -59,8 +60,17 @@ end
 local frame = CreateFrame("Frame")
 Game.Register(frame, "PLAYER_LOGIN")
 Game.Register(frame, "SKILL_LINES_CHANGED")
-frame:SetScript("OnEvent", function(_, event)
+Game.Register(frame, "GET_ITEM_INFO_RECEIVED")
+frame:SetScript("OnEvent", function(_, event, ...)
+  if event == "GET_ITEM_INFO_RECEIVED" then
+    local id = ...
+    if type(id) == "number" and not Game.IsSecret(id) then ns.Badges.Repaint(id) end
+    return
+  end
   if event == "PLAYER_LOGIN" then
+    -- Every AddOn is loaded now: the bags to put Badges on, Auctionator's scans.
+    ns.Badges.Hook()
+    Auction.OnUpdate(function() ns.Badges.Repaint() end)
     DustBusterDB = type(DustBusterDB) == "table" and DustBusterDB or {}
     db = DustBusterDB
     db.version = 1
@@ -79,6 +89,8 @@ local function debugDump(link)
   local list = {}
   for _, e in ipairs(App.Enchanters()) do list[#list + 1] = e.name .. " " .. e.skill end
   print("  Enchanters = " .. (#list > 0 and table.concat(list, ", ") or "none"))
+  local hooked = ns.Badges.hooked or {}
+  print("  Badges on: EllesmereUIBags = " .. tostring(hooked.ellesmere) .. ", Blizzard bags = " .. tostring(hooked.blizzard))
   print("  Auctionator.API.v1 = " .. (Auction.Available() and "present" or "MISSING"))
   local price, why = Auction.Price(11137)
   print("  Vision Dust (11137) price = " .. (price and ns.Money.Text(price) or why) .. ", age = " .. tostring(Auction.Age(11137)) .. " days")
