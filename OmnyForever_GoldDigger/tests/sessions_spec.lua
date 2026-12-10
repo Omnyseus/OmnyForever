@@ -323,3 +323,32 @@ H.test("the saved Sessions' Hauls add up to their total; the current Session is 
   sessions:AddMoney("Omny Bonk", 999999)
   H.eq(sessions:TotalHaul(), 103351)
 end)
+
+H.test("the current Session keeps its last Haul events across a reload", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  sessions:Start("Omny Bonk", "Felwood", 1000)
+  sessions:AddMoney("Omny Bonk", 250)
+  sessions:AddItem("Omny Bonk", { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400 })
+  sessions:Leave("Omny Bonk", 1060)
+  local again = Sessions.Open(db)
+  again:Return("Omny Bonk", false)
+  H.eq(Session.Recent(again:Current("Omny Bonk")),
+    { { id = 14047, link = "[Runecloth]", count = 2, value = 800 }, { money = 250 } })
+end)
+
+H.test("stored Haul events that are none are dropped, a Session stored before they were kept has none", function()
+  local old = { state = "paused", banked = 60, money = 300 }
+  local odd = Session.Start(1000, { character = "Hunty Bonk" })
+  odd.recent = { "x", { money = 50 }, { money = 0 }, { money = "5" }, { id = 14047, count = 0 },
+    { id = 7074, link = "[Chipped Claw]", count = 1, value = "much" }, { id = 8846, count = 2 },
+    { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 }, { money = 9 } }
+  Sessions.Open({ current = { ["Omny Bonk"] = old, ["Hunty Bonk"] = odd } })
+  H.eq(Session.Recent(old), {})
+  H.eq(Session.Recent(odd), { { money = 50 }, { id = 8846, count = 2 },
+    { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 } }, "at most 3, the newest first")
+  local broken = Session.Start(1000)
+  broken.recent = 5
+  Sessions.Open({ current = { ["Omny Bonk"] = broken } })
+  H.eq(Session.Recent(broken), {})
+end)

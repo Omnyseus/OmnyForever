@@ -22,6 +22,8 @@ function Session.Start(now, info)
     -- first looted: { id, link, count, value (copper), source ("vendor" or "auction") }.
     -- An entry without value and source waits for the item's prices.
     items = {},
+    -- The last Haul events, the newest first (Session.Recent).
+    recent = {},
   }
 end
 
@@ -52,17 +54,30 @@ function Session.Resume(s, now)
   return true
 end
 
+-- A saved Session does not keep its last Haul events: only the window of a
+-- current one shows them.
 function Session.Stop(s, now)
   if s.state == "stopped" then return false end
   halt(s, now, "stopped")
-  s.stoppedAt = now
+  s.stoppedAt, s.recent = now, nil
   return true
+end
+
+-- How many Haul events the Session keeps (the Session window's loot ticker).
+Session.RECENT = 3
+
+-- Notes a Haul event as the newest; the oldest beyond Session.RECENT falls out.
+local function remember(s, event)
+  if type(s.recent) ~= "table" then s.recent = {} end
+  table.insert(s.recent, 1, event)
+  for i = #s.recent, Session.RECENT + 1, -1 do s.recent[i] = nil end
 end
 
 -- Looted money (copper) counts while the Session runs.
 function Session.AddMoney(s, copper)
   if s.state ~= "running" or type(copper) ~= "number" or copper <= 0 then return false end
   s.money = s.money + copper
+  remember(s, { money = copper })
   return true
 end
 
@@ -93,11 +108,10 @@ end
 function Session.AddItem(s, item, prices)
   if s.state ~= "running" or type(item) ~= "table" or type(item.id) ~= "number"
     or type(item.count) ~= "number" or item.count <= 0 then return false end
-  if prices then
-    hold(s, item.id, item.link, item.count, ItemValue.Of(prices, item.count))
-  else
-    hold(s, item.id, item.link, item.count)
-  end
+  local value, source
+  if prices then value, source = ItemValue.Of(prices, item.count) end
+  hold(s, item.id, item.link, item.count, value, source)
+  remember(s, { id = item.id, link = item.link, count = item.count, value = value })
   return true
 end
 
@@ -107,6 +121,10 @@ end
 function Session.Value(s, id, prices)
   local waiting = prices and entry(s, id, nil)
   if not waiting then return false end
+  -- The ticker's events of it too, each with the Item Value of its own count.
+  for _, e in ipairs(Session.Recent(s)) do
+    if e.id == id and e.value == nil then e.value = ItemValue.Of(prices, e.count) end
+  end
   local value, source = ItemValue.Of(prices, waiting.count)
   local valued = entry(s, id, source)
   if not valued then
@@ -173,6 +191,14 @@ function Session.Return(s, afterLogout)
   else
     s.leftAt = nil
   end
+end
+
+-- The last Haul events (at most Session.RECENT), the newest first: looted
+-- money as { money (copper) }, a looted item or stack as { id, link, count,
+-- value (its Item Value when looted; nil while the client does not know the
+-- item) }. One per loot message: the same item looted twice is two events.
+function Session.Recent(s)
+  return type(s.recent) == "table" and s.recent or {}
 end
 
 -- The Haul in its parts, in copper: { money, vendor (the Item Value of the

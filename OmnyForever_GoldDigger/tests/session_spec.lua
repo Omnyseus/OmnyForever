@@ -273,3 +273,37 @@ H.test("the item count is every looted item together, valued or still waiting fo
   Session.AddItem(s, { id = 7074, link = "[Chipped Claw]", count = 1 }, { vendor = 7 })
   H.eq(Session.ItemCount(s), 10)
 end)
+
+-- The last Haul events (the Session window's loot ticker) ---------------------------
+
+H.test("the Session keeps its last 3 Haul events, the newest first", function()
+  local s = Session.Start(1000)
+  H.eq(Session.Recent(s), {})
+  Session.AddMoney(s, 1403)
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400 })
+  H.eq(Session.Recent(s), { { id = 14047, link = "[Runecloth]", count = 2, value = 800 }, { money = 1403 } })
+  Session.AddItem(s, { id = 7074, link = "[Chipped Claw]", count = 1 }, { vendor = 7 })
+  Session.AddMoney(s, 50)
+  H.eq(Session.Recent(s), { { money = 50 }, { id = 7074, link = "[Chipped Claw]", count = 1, value = 7 },
+    { id = 14047, link = "[Runecloth]", count = 2, value = 800 } }, "the oldest falls out")
+end)
+
+H.test("an item looted before the client knew it is a Haul event without value until it is valued", function()
+  local s = Session.Start(1000)
+  Session.AddItem(s, { id = 8846, link = "[Gromsblood]", count = 2 }, nil)
+  Session.AddMoney(s, 300)
+  Session.AddItem(s, { id = 8846, link = "[Gromsblood]", count = 1 }, nil)
+  H.eq(Session.Recent(s)[3], { id = 8846, link = "[Gromsblood]", count = 2 })
+  Session.Value(s, 8846, { vendor = 250 })
+  H.eq(Session.Recent(s), { { id = 8846, link = "[Gromsblood]", count = 1, value = 250 }, { money = 300 },
+    { id = 8846, link = "[Gromsblood]", count = 2, value = 500 } }, "each with the Item Value of its own count")
+end)
+
+H.test("a stopped Session no longer keeps its Haul events; pausing keeps them", function()
+  local s = Session.Start(1000)
+  Session.AddMoney(s, 300)
+  Session.Pause(s, 1060)
+  H.eq(Session.Recent(s), { { money = 300 } })
+  Session.Stop(s, 1100)
+  H.eq({ s.recent, Session.Recent(s) }, { nil, {} })
+end)

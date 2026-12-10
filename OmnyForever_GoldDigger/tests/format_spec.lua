@@ -38,3 +38,11 @@ end)
 H.test("no date gives no text", function()
   H.eq(Format.ShortDate(nil, 2026), nil)
 end)
+
+H.test("an item link gives its name without brackets and its colour code", function()
+  H.eq({ Format.LinkName("|cff1eff00|Hitem:12803::::::::60:::::::|h[Living Essence]|h|r") },
+    { "Living Essence", "|cff1eff00" })
+  H.eq({ Format.LinkName("[Runecloth]") }, { "Runecloth" }, "a bare name in brackets: no colour")
+  H.eq({ Format.LinkName("Runecloth") }, { "Runecloth" })
+  H.eq({ Format.LinkName(nil) }, {})
+end)

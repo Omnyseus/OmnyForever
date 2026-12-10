@@ -110,6 +110,27 @@ function App.Stop()
   refresh()
 end
 
+-- Whether the Session window is the compact bar (D3) instead of the normal
+-- window; kept per account in GoldDiggerDB.compact (anything but true is normal).
+function App.Compact()
+  return type(GoldDiggerDB) == "table" and GoldDiggerDB.compact == true
+end
+
+-- Switches the Session window between normal and compact (a right-click on
+-- its title bar or bar, /gd compact); returns whether it is compact now.
+function App.ToggleCompact()
+  if type(GoldDiggerDB) ~= "table" then return false end
+  GoldDiggerDB.compact = not App.Compact()
+  ns.SessionWindow.Refresh()
+  return GoldDiggerDB.compact
+end
+
+-- /gd compact: the same, said in chat (the window may not be shown).
+local function toggleCompact()
+  App.Print(App.ToggleCompact() and "Session window: compact (right-click it for the normal window)."
+    or "Session window: normal (right-click its title bar for the compact bar).")
+end
+
 -- Ledger ------------------------------------------------------------------------
 
 -- Set at login (open, below): the Ledger kept in GoldDiggerDB.ledger.
@@ -379,7 +400,8 @@ local function debugDump()
       if s[field] ~= nil then parts[#parts + 1] = field .. "=" .. tostring(s[field]) end
     end
     print("  Session = " .. table.concat(parts, ", "))
-    print(string.format("    items = %d (value %s)", #s.items, ns.Format.Money(ns.Session.ItemsValue(s))))
+    print(string.format("    items = %d (value %s), last Haul events = %d", #s.items, ns.Format.Money(ns.Session.ItemsValue(s)),
+      #ns.Session.Recent(s)))
     print("    " .. summary(s))
   else
     print("  Session = none")
@@ -397,12 +419,13 @@ end
 
 -- Slash command -----------------------------------------------------------------
 
-local COMMANDS = { start = App.Start, pause = App.Pause, resume = App.Resume, stop = App.Stop, debug = debugDump }
+local COMMANDS = { start = App.Start, pause = App.Pause, resume = App.Resume, stop = App.Stop, compact = toggleCompact,
+  debug = debugDump }
 
 SLASH_GOLDDIGGER1 = "/gd"
 SlashCmdList.GOLDDIGGER = function(msg)
   local cmd = (msg or ""):lower():match("^%s*(%S*)")
   if cmd == "" then OmnyForever.OpenHub("GoldDigger")
   elseif COMMANDS[cmd] then COMMANDS[cmd]()
-  else App.Print("/gd - open the GoldDigger tab, /gd start | pause | resume | stop - the Session, /gd debug - loot event and Ledger checks") end
+  else App.Print("/gd - open the GoldDigger tab, /gd start | pause | resume | stop - the Session, /gd compact - the Session window as one line or normal, /gd debug - loot event and Ledger checks") end
 end

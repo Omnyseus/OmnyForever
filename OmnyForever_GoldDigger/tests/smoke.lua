@@ -2,7 +2,7 @@
 -- WoW API with fake loot messages, item info and (for a part) a fake
 -- Auctionator API and drives /gd, a Session
 -- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
--- stop), the Session window, the Module Tab with the saved Sessions (list,
+-- stop), the Session window (its loot ticker, the compact bar), the Module Tab with the saved Sessions (list,
 -- open, scroll, delete), the Ledger (two characters over several days: the
 -- tiles, the 30-day chart and its tooltips, the share bars, the logged-in
 -- character, the "N more" row) and /gd debug. Catches wiring
@@ -112,6 +112,13 @@ function Widget:SetShown(shown) if shown then self:Show() else self:Hide() end e
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
 function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
+function Widget:SetWidth(w) self.sizeW = w end
+function Widget:SetAlpha(a) self.alpha = a end
+function Widget:GetAlpha() return self.alpha or 1 end
+-- A font string's text width: 5 px per letter, colour codes not counted.
+function Widget:GetStringWidth()
+  return #((self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 5
+end
 -- A font string made from a template the client lacks has no font: setting its text errors, as in WoW.
 function Widget:SetText(text)
   if self.kind == "FontString" and not self.font then error("FontString:SetText(): Font not set") end
@@ -135,6 +142,8 @@ function Widget:GetPoint(i) return unpack((self.points or {})[i or 1] or {}) end
 function Widget:SetHeight(h) self.height = h end
 function Widget:GetHeight() return self.height end
 function Widget:Click(button) if self.scripts.OnClick then self.scripts.OnClick(self, button or "LeftButton") end end
+-- A mouse button released over a frame (a click without a drag).
+function Widget:MouseUp(button) if self.scripts.OnMouseUp then self.scripts.OnMouseUp(self, button) end end
 _G.UIParent = newWidget("Frame")
 UIParent:SetHeight(768)
 _G.Minimap = newWidget("Frame")
@@ -297,7 +306,7 @@ local function textTint(w) return w.textColor and w.textColor[1] end
 check(tint(theCard().stripe) == TRACK and tint(theCard().dot) == DIM and textTint(theCard().state) == DIM
   and textTint(hubButton("Start Session").label) == ON_ACCENT and not hubButton("Pause") and not hubButton("Stop"),
   "without a Session the card's stripe and square are grey, Start Session is filled (dark label), no Pause or Stop")
-check(has(gd("nonsense"), "/gd start"), "an unknown /gd command prints the commands")
+check(has(gd("nonsense"), "/gd start") and has(chat, "/gd compact"), "an unknown /gd command prints the commands")
 check(has(gd("pause"), "No Session") and has(gd("stop"), "No Session") and next(GoldDiggerDB.current) == nil,
   "/gd pause and /gd stop without a Session say so")
 loot("Ihr erhaltet Beute: 5 Silber")
@@ -313,6 +322,16 @@ check(windowShown() and window.zone.text == "Felwood" and tint(window.dot) == AC
   and has(windowTexts(), "0:00") and window.rate.text == "0|cffeda55fc|r" and has(windowTexts(), "/ h") and has(windowTexts(), "Haul")
   and has(windowTexts(), "Pause") and has(windowTexts(), "Stop") and tint(window.split.track) and window.split.track:IsShown(),
   "the Session window (D1) shows by itself: accent square and zone, 0:00, the Rate, the Haul, an empty split bar, Pause, Stop")
+-- The window's loot ticker as shown: per line its name, value and alpha.
+local function ticker()
+  local shown = {}
+  for _, line in ipairs(GoldDiggerSessionWindow.ticker) do
+    if line:IsVisible() then shown[#shown + 1] = { name = line.name.text, value = line.value.text, alpha = line:GetAlpha() } end
+  end
+  return shown
+end
+check(#ticker() == 0 and not window.rule:IsShown() and window.sizeW == 190 and window.sizeH == 108,
+  "no Haul yet: the ticker's rule and lines are hidden, the window is as tall as D1 (190 x 108)")
 check(not hubButton("Start Session") and not has(visibleTexts(hub), "Ready to farm?")
   and has(visibleTexts(hub), "SESSION RUNNING \194\183 Felwood") and theCard().rate.text == "0|cffeda55fc|r"
   and has(visibleTexts(hub), "TIME") and has(visibleTexts(hub), "HAUL") and has(visibleTexts(hub), "ITEMS")
@@ -327,6 +346,11 @@ loot("Ihr erhaltet Beute: 1 Gold, 2 Silber, 3 Kupfer")
 check(s.money == 10203, "the player's looted money goes into the Haul")
 loot("Euer Anteil an der Beute: 50 Kupfer")
 check(s.money == 10253, "the player's share of a group's money goes into the Haul")
+local lines = ticker()
+check(#lines == 2 and lines[1].name == "Money" and lines[1].value == "+50|cffeda55fc|r"
+  and lines[2].value == "+1|cffffd100g|r 2|cffc7c7cfs|r 3|cffeda55fc|r" and textTint(window.ticker[1].name) == DIM
+  and window.rule:IsShown() and window.sizeH == 108 + 10 + 2 * 14,
+  "the ticker shows the looted money, the newest first (\"Money\" dim, \"+50c\"), below the rule; the window grows by it")
 loot("Bonk erhält Beute: 9 Gold")
 loot(SECRET)
 check(s.money == 10253, "another player's money and a secret message are not counted, without an error")
@@ -361,6 +385,13 @@ check(#s.items == 2 and held(s, 14047).count == 5 and held(s, 14047).value == 20
 lootItem(11078)
 check(#s.items == 3 and held(s, 11078).value == 0 and held(s, 11078).source == "vendor",
   "an item without a vendor price is held with the value 0")
+lines = ticker()
+check(#lines == 3 and lines[1].name == "|cffffffffReliktkastenschl\195\188ssel|r" and lines[1].value == "+0|cffeda55fc|r"
+  and lines[2].name == "|cffffffffAngeschlagene Klaue|r" and lines[2].value == "+7|cffeda55fc|r"
+  and lines[3].name == "|cffffffffRunenstoff x2|r" and lines[3].value == "+8|cffc7c7cfs|r"
+  and lines[1].alpha == 1 and lines[2].alpha == 0.7 and lines[3].alpha == 0.45
+  and window.sizeH == 108 + 10 + 3 * 14 and #s.recent == 3,
+  "the ticker keeps the last 3 Haul events: item names in their link's colour, \"x2\" for a stack, older lines fainter")
 tick(1)
 check(has(windowTexts(), "1|cffffd100g|r 22|cffc7c7cfs|r 60|cffeda55fc|r"),
   "the window's Haul is the looted money plus the Item Values")
@@ -395,6 +426,8 @@ check(held(s, 14047).count == 5 and has(gd("debug"), "x20, item 14047, loot, val
 gd("resume")
 -- An item the client does not know yet is counted, and valued once it does.
 lootItem(8846, 2, "Gromsblut")
+check(ticker()[1].name == "|cffffffffGromsblut x2|r" and ticker()[1].value == "?"
+  and textTint(window.ticker[1].value) == 0.361, "an item the client does not know yet shows \"?\" (faint) in the ticker")
 check(held(s, 8846).count == 2 and held(s, 8846).value == nil
   and has(gd("debug"), "item 8846, loot, value unknown (not loaded), counted, valued once the client knows the item")
   and has(chat, "GET_ITEM_INFO_RECEIVED = registered, items waiting for their prices = 8846"),
@@ -404,6 +437,8 @@ check(held(s, 8846).value == nil, "another item's info changes nothing")
 itemLoaded(8846, { name = "Gromsblut", quality = 1, sellPrice = 250 })
 check(held(s, 8846).value == 500 and held(s, 8846).source == "vendor"
   and has(gd("debug"), "items waiting for their prices = none"), "it is valued once the client knows it")
+check(ticker()[1].name == "|cffffffffGromsblut x2|r" and ticker()[1].value == "+5|cffc7c7cfs|r",
+  "and its ticker line shows its value then")
 lootItem(13463, 1, "Traumblatt") -- still unknown at the /reload below
 lootItem(14047, 1)
 check(has(gd("debug"), "last own item message = " .. itemLink(14047) .. " x1, item 14047, loot, value 4s (vendor), counted")
@@ -427,12 +462,54 @@ check(s and s.state == "running" and s.money == 10253 and held(s, 14047).count =
   and windowShown() and has(windowTexts(), "31:00") and has(windowTexts(), "1|cffffd100g|r 31|cffc7c7cfs|r 60|cffeda55fc|r"),
   "after a /reload the Session is still running, with its Haul (money and items) and running time, and the window is back")
 check(held(s, 13463).value == nil, "an item still unknown at the /reload still waits")
+lines = ticker()
+check(#lines == 3 and lines[1].name == "|cffffffffRunenstoff|r" and lines[1].value == "+4|cffc7c7cfs|r"
+  and lines[2].name == "|cffffffffTraumblatt|r" and lines[2].value == "?" and lines[3].name == "|cffffffffGromsblut x2|r"
+  and GoldDiggerSessionWindow.sizeH == 108 + 10 + 3 * 14, "the ticker is the same after the /reload")
 itemLoaded(13463, { name = "Traumblatt", quality = 1, sellPrice = 300 })
 check(held(s, 13463).value == 300, "and is valued once the client knows it")
 check(GoldDiggerSessionWindow.points[1][1] == "TOPLEFT" and GoldDiggerSessionWindow.points[1][4] == 300,
   "the window is where it was dragged to")
 fireEvent("PLAYER_ENTERING_WORLD", false, false) -- a loading screen (an instance portal)
 check(s.state == "running", "a loading screen does not pause the Session")
+
+-- The compact bar (D3): a right-click on the title bar, on the bar, /gd compact.
+window = GoldDiggerSessionWindow
+window.title:MouseUp("LeftButton")
+check(not GoldDiggerDB.compact and window.normal:IsShown(), "a left click on the title bar does not switch")
+window.title:MouseUp("RightButton")
+local bar = window.compact
+-- Expected width: 1 + stripe 3 + 6, square 8, 6, the three texts (5 px a letter here) 10 apart, 10, two 18 px buttons 4 apart, 4.
+local function barWidth(time, haul, rate) return 10 + 8 + 6 + (#time + #haul + #rate) * 5 + 3 * 10 + 18 + 4 + 18 + 4 end
+check(GoldDiggerDB.compact == true and bar:IsShown() and not window.normal:IsShown() and window.sizeH == 26
+  and not has(windowTexts(), "Haul") and bar.time.text == "31:00" and bar.haul.text == "1|cffffd100g|r 34|cffc7c7cfs|r 60|cffeda55fc|r"
+  and bar.rate.text == "2|cffffd100g|r 60|cffc7c7cfs|r 52|cffeda55fc|r / h" and textTint(bar.rate) == ACCENT
+  and textTint(bar.time) == DIM and bar.pause.label.text == "II" and bar.stop.label.text == "X"
+  and tint(bar.stripe) == ACCENT and tint(bar.dot) == ACCENT
+  and window.sizeW == barWidth("31:00", "1g 34s 60c", "2g 60s 52c / h"),
+  "a right-click on the title bar makes the window the compact bar (26 px, as wide as its content): stripe, square, time, Haul, Rate in accent, II, X")
+bar.pause:Click()
+check(s.state == "paused" and tint(bar.stripe) == TRACK and tint(bar.dot) == DIM and bar.pause.label.text == ">",
+  "the bar's II pauses the Session: stripe and square grey, the button says >")
+bar.pause:Click()
+check(s.state == "running" and tint(bar.stripe) == ACCENT and bar.pause.label.text == "II", "> resumes it")
+window:ClearAllPoints()
+window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 500, -100)
+bar.scripts.OnDragStop()
+check(GoldDiggerDB.window.x == 500 and GoldDiggerDB.window.y == -100 and bar.scripts.OnDragStart ~= nil,
+  "the bar is dragged like the title bar and its position is kept")
+reload()
+window = GoldDiggerSessionWindow
+check(window.compact:IsShown() and not window.normal:IsShown() and window.sizeH == 26 and window.points[1][4] == 500,
+  "after a /reload the window is still compact, where it was dragged to")
+window.compact:MouseUp("RightButton")
+check(GoldDiggerDB.compact == false and window.normal:IsShown() and not window.compact:IsShown()
+  and window.sizeW == 190 and window.sizeH == 108 + 10 + 3 * 14 and has(windowTexts(), "Haul"),
+  "a right-click on the bar makes it the normal window again, with its ticker")
+check(has(gd("compact"), "Session window: compact") and GoldDiggerDB.compact == true and window.compact:IsShown(),
+  "/gd compact switches to the compact bar")
+check(has(gd("compact"), "Session window: normal") and GoldDiggerDB.compact == false and window.normal:IsShown(),
+  "and back")
 
 -- Logout: paused; another character has no Session; back on the first it is there, paused.
 lootItem(12365, 1, "Verdichteter Stein") -- unknown now, known by the next login (no event seen)
@@ -482,6 +559,8 @@ check(has(visibleTexts(hub), "1 \194\183 total 1|cffffd100g|r 36|cffc7c7cfs|r 7|
 check(has(visibleTexts(hub), "Best Rate so far: 2|cffffd100g|r 55|cffc7c7cfs|r 13|cffeda55fc|r / h in Felwood"),
   "the card names the best Rate of the saved Sessions and its zone")
 gd("start")
+check(#ticker() == 0 and GoldDiggerSessionWindow.sizeH == 108 and GoldDiggerDB.saved[1].recent == nil,
+  "a new Session's window has no ticker; the saved Session keeps no Haul events")
 GoldDiggerSessionWindow.stop:Click()
 check(#GoldDiggerDB.saved == 2 and current() == nil and not windowShown(), "the window's Stop button stops and saves too")
 check(has(visibleTexts(hub), "Best Rate so far: 2|cffffd100g|r 55|cffc7c7cfs|r 13|cffeda55fc|r / h in Felwood"),

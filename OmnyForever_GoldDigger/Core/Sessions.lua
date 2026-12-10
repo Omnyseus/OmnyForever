@@ -36,13 +36,37 @@ local function mendItems(s)
   s.items = items
 end
 
+-- Whether a stored value can be read as a Haul event (Session.Recent):
+-- looted money, or a looted item with or without its Item Value.
+local function isEvent(e)
+  if type(e) ~= "table" then return false end
+  if e.id == nil then return type(e.money) == "number" and e.money > 0 end
+  return type(e.id) == "number" and type(e.count) == "number" and e.count > 0
+    and (e.value == nil or type(e.value) == "number")
+end
+
+-- Keeps of a current Session's last Haul events those that are events, at
+-- most Session.RECENT; a Session stored before 0.9.0 gets an empty list.
+local function mendRecent(s)
+  local recent = {}
+  for _, e in ipairs(type(s.recent) == "table" and s.recent or {}) do
+    if isEvent(e) and #recent < Session.RECENT then recent[#recent + 1] = e end
+  end
+  s.recent = recent
+end
+
 -- The Sessions kept in `db` (GoldDiggerDB); what is missing or broken there
 -- is made new, a stored value that is no Session is dropped.
 function Sessions.Open(db)
   db.version = VERSION
   if type(db.current) ~= "table" then db.current = {} end
   for character, s in pairs(db.current) do
-    if isSession(s) then mendItems(s) else db.current[character] = nil end
+    if isSession(s) then
+      mendItems(s)
+      mendRecent(s)
+    else
+      db.current[character] = nil
+    end
   end
   local saved = {}
   for _, s in ipairs(type(db.saved) == "table" and db.saved or {}) do

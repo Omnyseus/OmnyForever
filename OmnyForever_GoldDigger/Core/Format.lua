@@ -38,3 +38,13 @@ function Format.ShortDate(at, thisYear)
   local year = at.year == thisYear and "" or string.format("%02d", at.year % 100)
   return string.format("%02d.%02d.%s %02d:%02d", at.day, at.month, year, at.hour, at.min)
 end
+
+-- An item link ("|cff1eff00|Hitem:...|h[Living Essence]|h|r") as its name
+-- without brackets and its colour code ("|cff1eff00", nil when it has none):
+-- the Session window's loot ticker. A text that is no link is its own name
+-- (brackets taken off); nil when it is no text.
+function Format.LinkName(link)
+  if type(link) ~= "string" then return nil end
+  local name = link:match("|h%[(.-)%]|h") or link:match("^%[(.*)%]$") or link
+  return name, link:match("^(|c%x%x%x%x%x%x%x%x)")
+end
