@@ -152,3 +152,64 @@ H.test("carrying over keeps what the full name already recorded", function()
   ledger:Rename("Nobody", "Omny Bonk")
   H.eq(ledger:Total(), 900, "a name never recorded changes nothing")
 end)
+
+H.test("the change per day is the day's last value against the last value before that day", function()
+  local ledger = Ledger.Open({})
+  ledger:Record("Omny Bonk", TODAY - 3, 1000)
+  ledger:Record("Omny Bonk", TODAY - 2, 1500)
+  ledger:Record("Omny Bonk", TODAY - 1, 1200)
+  ledger:Record("Omny Bonk", TODAY, 1300)
+  local days = ledger:DailyChanges(TODAY, 3)
+  H.eq(days, {
+    { day = TODAY - 2, change = 500 },
+    { day = TODAY - 1, change = -300 },
+    { day = TODAY, change = 100 },
+  }, "oldest first, today last; a gain and a loss")
+end)
+
+H.test("a day on which no character was played has no change (nil, not 0)", function()
+  local ledger = Ledger.Open({})
+  ledger:Record("Omny Bonk", TODAY - 4, 1000)
+  ledger:Record("Omny Bonk", TODAY - 1, 1000)
+  ledger:Record("Omny Bonk", TODAY, 1600)
+  local changes = {}
+  for i, d in ipairs(ledger:DailyChanges(TODAY, 5)) do changes[i] = tostring(d.change) end
+  H.eq(changes, { "0", "nil", "nil", "0", "600" }, "played without a change is 0, not played is nil")
+  H.eq(#Ledger.Open({}):DailyChanges(TODAY, 30), 30, "an empty Ledger still gives every day")
+  H.eq(Ledger.Open({}):DailyChanges(TODAY, 30)[30], { day = TODAY }, "today, unknown")
+end)
+
+H.test("a character first seen inside the days counts from its first value on its first day", function()
+  local ledger = Ledger.Open({})
+  ledger:Record("Hunty Bonk", TODAY - 2, 200000) -- came with 20g
+  ledger:Record("Hunty Bonk", TODAY - 2, 220000) -- earned 2g that day
+  ledger:Record("Hunty Bonk", TODAY, 300000)
+  local days = ledger:DailyChanges(TODAY, 3)
+  H.eq({ days[1].change, days[2].change, days[3].change }, { 20000, nil, 80000 })
+end)
+
+H.test("the change per day is summed over the characters played that day", function()
+  -- threeCharacters: Omny 120g (-10) -> 150g (-3) -> 155g (today); Hunty
+  -- first seen -5 with 20g, 22g that evening, 30g today; Cid first seen -3
+  -- with 9g, 5g that evening.
+  local days = threeCharacters():DailyChanges(TODAY, 30)
+  local byAgo = {}
+  for _, d in ipairs(days) do byAgo[TODAY - d.day] = d.change end
+  H.eq({ days[1].day, days[30].day }, { TODAY - 29, TODAY }, "30 days, today last")
+  H.eq({ byAgo[10], byAgo[5], byAgo[3], byAgo[0], byAgo[4], byAgo[29] },
+    { 200000, 20000, 300000 - 40000, 50000 + 80000, nil, nil })
+end)
+
+H.test("today's change per day is the change over today", function()
+  local ledger = threeCharacters()
+  ledger:Record("Cid Bonk", TODAY, 10000) -- Cid lost 4g today, played again
+  local days = ledger:DailyChanges(TODAY, 30)
+  H.eq(days[30].change, ledger:Change(TODAY, 1))
+  H.eq(days[30].change, 50000 + 80000 - 40000)
+end)
+
+H.test("a day number turns back into its calendar date", function()
+  H.eq({ { Ledger.Date(0) }, { Ledger.Date(11017) }, { Ledger.Date(19782) }, { Ledger.Date(TODAY) },
+    { Ledger.Date(Ledger.Day(2026, 1, 1) - 1) } },
+    { { 1970, 1, 1 }, { 2000, 3, 1 }, { 2024, 2, 29 }, { 2026, 12, 9 }, { 2025, 12, 31 } })
+end)

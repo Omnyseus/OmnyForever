@@ -3,8 +3,9 @@
 -- Auctionator API and drives /gd, a Session
 -- (start, looted money, looted items, pause, resume, a /reload, a logout and login, a second character,
 -- stop), the Session window, the Module Tab with the saved Sessions (list,
--- open, scroll, delete), the Ledger (two characters over
--- several days) and /gd debug. Catches wiring
+-- open, scroll, delete), the Ledger (two characters over several days: the
+-- tiles, the 30-day chart and its tooltips, the share bars, the logged-in
+-- character, the "N more" row) and /gd debug. Catches wiring
 -- errors the pure tests cannot see.
 -- Run from the Module folder: luajit tests/smoke.lua
 
@@ -576,30 +577,82 @@ hubButton("Stop"):Click() -- the card's
 check(current() == nil and not windowShown() and hubButton("Start Session"), "the card's Stop button stops and saves the Session")
 check(#GoldDiggerDB.saved == 3 and #GoldDiggerDB.saved[3].items == 9, "the Session is saved with its items at both price sources")
 
+-- A text without colour codes and links (as the player reads it).
+local function plain(text)
+  return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"))
+end
+-- What the game's tooltip was last given: its title and lines.
+local tooltip = {}
+GameTooltip.SetText = function(_, text) tooltip = { title = text, lines = {} } end
+GameTooltip.AddLine = function(_, text) tooltip.lines[#tooltip.lines + 1] = plain(text) end
+
 -- The Ledger: each character's gold per day, in the tab's right column.
--- The Ledger column's texts in the open tab, top to bottom, without colours.
-local function ledgerTexts()
+-- The Ledger column of the open tab, and its texts top to bottom, without colours.
+local function theLedger()
   local panel
   for _, w in ipairs(widgets) do
     if rawget(w, "ledger") and isInside(w, hub) then panel = w.ledger end
   end
-  local texts = visibleTexts(panel)
+  return panel
+end
+local function ledgerTexts()
+  local texts = visibleTexts(theLedger())
   for i, text in ipairs(texts) do texts[i] = text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "") end
   return table.concat(texts, " | ")
 end
+-- The chart's bars as "day:height" for those shown (day 30 is today), and a bar's colour.
+local function chartBars()
+  local shown = {}
+  for i, bar in ipairs(theLedger().bars) do
+    if bar:IsShown() then shown[#shown + 1] = i .. ":" .. bar.height end
+  end
+  return table.concat(shown, " ")
+end
+local function barTint(i) return tint(theLedger().bars[i]) end
+-- The mouse over the chart's day i: the tooltip's title and lines.
+local function dayTooltip(i)
+  tooltip = {}
+  local hit = theLedger().bars[i].hit
+  hit.scripts.OnEnter(hit)
+  return (tooltip.title or "") .. " | " .. table.concat(tooltip.lines or {}, " | ")
+end
+-- The character rows shown: name, its colour's first part and its share bar's width.
+local function characterRows()
+  local rows = {}
+  for _, row in ipairs(theLedger().characters) do
+    if row:IsShown() then rows[#rows + 1] = row.name.text .. "/" .. textTint(row.name) .. "/" .. row.shareWidth end
+  end
+  return table.concat(rows, ", ")
+end
+local GAIN, LOSS, DOWN = 0.243, 0.353, 0.95 -- muted accent, muted red, the full loss red
+local TEXT = 0.937
+local function dateOn(day) return os.date("%Y-%m-%d", wallClock - (dayNow() - day) * 86400) end
+
 local firstDay = dayNow()
 check(GoldDiggerDB.ledger.version == 1 and kept("Omny Bonk").first == 1000000
   and kept("Omny Bonk").days[firstDay] == 1000000 and kept("Hunty Bonk").days[firstDay] == 250000,
   "each character's gold was recorded for the day at its login (the Ledger is versioned)")
 gd("")
-check(ledgerTexts() == "Ledger | Total | 125g | Today | 0c | 7 days | 0c | 30 days | 0c | Characters"
-  .. " | Omny Bonk | 100g | Hunty Bonk | 25g",
-  "the tab shows the Ledger: the total, no change yet, the characters by gold")
+check(ledgerTexts() == "Ledger | TOTAL \194\183 2 CHARACTERS | 125g | Today | 0c | 7 days | 0c | 30 days | 0c"
+  .. " | 30 days ago | today | Characters | Omny Bonk | 100g | Hunty Bonk | 25g"
+  and theLedger().total.template == "GameFontHighlightHuge",
+  "the tab shows the Ledger: the total big, the three tiles with no change yet, the chart's axis, the characters by gold")
+check(chartBars() == "" and characterRows() == "Omny Bonk/" .. ACCENT .. "/258, Hunty Bonk/" .. TEXT .. "/65",
+  "no bar for a day without change; the logged-in character is accent, the share bars follow the richest one's gold")
+local left, fits = 0, true
+for _, bar in ipairs(theLedger().bars) do
+  fits = fits and bar.left >= left and (bar.width == 6 or bar.width == 7)
+  left = bar.left + bar.width + 2
+end
+check(#theLedger().bars == 30 and fits and left - 2 == 258, "30 bars of 6 or 7 px, 2 px apart, fill the column's 258 px")
 setGold(940000)
 check(kept("Omny Bonk").days[firstDay] == 940000 and kept("Omny Bonk").first == 1000000
-  and ledgerTexts() == "Ledger | Total | 119g | Today | -6g | 7 days | -6g | 30 days | -6g | Characters"
-  .. " | Omny Bonk | 94g | Hunty Bonk | 25g",
-  "a change of the gold is recorded at once (the last value of the day) and shown as the change")
+  and ledgerTexts():find("125g", 1, true) == nil and theLedger().total.text:find("119", 1, true) == 1
+  and ledgerTexts():find("Today | -6g | 7 days | -6g | 30 days | -6g", 1, true) ~= nil
+  and textTint(theLedger().changes[1]) == DOWN and characterRows() == "Omny Bonk/" .. ACCENT .. "/258, Hunty Bonk/" .. TEXT .. "/69",
+  "a change of the gold is recorded at once (the last value of the day) and shown in the tiles, a loss red")
+check(chartBars() == "30:46" and barTint(30) == DOWN and dayTooltip(30) == dateOn(firstDay) .. "  (today) | -6g",
+  "today's loss is the chart's full-height bar in the full red; its tooltip names the date and the change")
 goldOf["Omny Bonk"] = SECRET
 fireEvent("PLAYER_MONEY")
 check(kept("Omny Bonk").days[firstDay] == 940000 and has(gd("debug"), "Ledger: gold = NOT READ (secret)"),
@@ -615,28 +668,38 @@ check(dayNow() == firstDay + 2 and kept("Hunty Bonk").days[firstDay + 2] == 3000
 setGold(450000)
 gd("")
 hub = OmnyForeverHub
-check(ledgerTexts() == "Ledger | Total | 139g | Today | +20g | 7 days | +14g | 30 days | +14g | Characters"
-  .. " | Omny Bonk | 94g | Hunty Bonk | 45g",
-  "today counts against the last value before today, a character not logged in keeps its last gold")
+check(ledgerTexts():find("Today | +20g | 7 days | +14g | 30 days | +14g", 1, true) ~= nil
+  and theLedger().total.text:find("139", 1, true) == 1
+  and characterRows() == "Omny Bonk/" .. TEXT .. "/258, Hunty Bonk/" .. ACCENT .. "/124",
+  "today counts against the last value before today, a character not logged in keeps its last gold; the mark moved")
+check(chartBars() == "28:14 30:46" and barTint(28) == LOSS and barTint(30) == ACCENT
+  and dayTooltip(29) == dateOn(firstDay + 1) .. " | No character played"
+  and dayTooltip(28) == dateOn(firstDay) .. " | -6g",
+  "the chart: today's gain in the accent, the loss two days ago muted red and smaller, nothing on the day between")
 
 -- Nine days without a login, then the first character again, richer.
 goldOf["Omny Bonk"] = 1500000
 relog(9 * 86400, "Omny Bonk")
 gd("")
 hub = OmnyForeverHub
-check(ledgerTexts() == "Ledger | Total | 195g | Today | +56g | 7 days | +56g | 30 days | +70g | Characters"
-  .. " | Omny Bonk | 150g | Hunty Bonk | 45g",
+check(ledgerTexts():find("Today | +56g | 7 days | +56g | 30 days | +70g", 1, true) ~= nil
+  and theLedger().total.text:find("195", 1, true) == 1
+  and characterRows() == "Omny Bonk/" .. ACCENT .. "/258, Hunty Bonk/" .. TEXT .. "/77",
   "after days without a login: 7 days count against the last value before them, 30 days from the first values")
+check(chartBars() == "19:5 21:16 30:46" and barTint(19) == LOSS and barTint(21) == GAIN and barTint(30) == ACCENT
+  and dayTooltip(21) == dateOn(firstDay + 2) .. " | +20g" and dayTooltip(25) == dateOn(firstDay + 6) .. " | No character played",
+  "the chart over 30 days: gains and losses scaled to the largest, empty days without a bar, a tooltip on every day")
 GameFontHighlightHuge = nil -- a client without that font: the tab is built anew after the /reload
 reload()
 gd("")
 hub = OmnyForeverHub
-check(theCard().rate.template == "GameFontHighlightLarge", "without GameFontHighlightHuge the card's Rate falls back to GameFontHighlightLarge")
+check(theCard().rate.template == "GameFontHighlightLarge" and theLedger().total.template == "GameFontHighlightLarge",
+  "without GameFontHighlightHuge the card's Rate and the Ledger's total fall back to GameFontHighlightLarge")
 GameFontHighlightHuge = {}
 dump = gd("debug")
 check(has(dump, "Ledger: gold = 1500000 copper, character = Omny Bonk, day = " .. (firstDay + 11))
   and has(dump, "recorded for the character = 1500000 copper, total = 195g, characters = 2")
-  and ledgerTexts():find("Total | 195g | Today | +56g", 1, true) ~= nil, "the Ledger survives a /reload; /gd debug prints the gold read")
+  and ledgerTexts():find("195g | Today | +56g", 1, true) ~= nil, "the Ledger survives a /reload; /gd debug prints the gold read")
 
 -- A client that does not know the gold yet when the character enters the world says 0.
 goldOf["Cid Bonk"] = 0
@@ -646,6 +709,21 @@ goldOf["Cid Bonk"] = 70000
 runTimers()
 check(kept("Cid Bonk").first == 70000 and kept("Cid Bonk").days[firstDay + 11] == 70000,
   "the gold is read once more a moment later and recorded then")
+-- More characters than the Ledger column has rows for (10): the poorest are summed in the last one.
+for i = 1, 10 do
+  GoldDiggerDB.ledger.characters["Alt" .. i .. " Bonk"] = { first = i * 1000, days = { [firstDay] = i * 1000 } }
+end
+gd("")
+hub = OmnyForeverHub
+check(characterRows() == "Omny Bonk/" .. TEXT .. "/258, Hunty Bonk/" .. TEXT .. "/77, Cid Bonk/" .. ACCENT .. "/12"
+  .. ", Alt10 Bonk/" .. TEXT .. "/2, Alt9 Bonk/" .. TEXT .. "/2, Alt8 Bonk/" .. TEXT .. "/2"
+  .. ", Alt7 Bonk/" .. TEXT .. "/2, Alt6 Bonk/" .. TEXT .. "/2, Alt5 Bonk/" .. TEXT .. "/2, 4 more/" .. DIM .. "/0"
+  and ledgerTexts():find("TOTAL \194\183 13 CHARACTERS", 1, true) ~= nil and ledgerTexts():find("4 more | 1g", 1, true) ~= nil,
+  "13 characters: nine rows and the four poorest summed in a dim tenth row without a share bar")
+for i = 1, 10 do GoldDiggerDB.ledger.characters["Alt" .. i .. " Bonk"] = nil end
+tick(1)
+check(characterRows() == "Omny Bonk/" .. TEXT .. "/258, Hunty Bonk/" .. TEXT .. "/77, Cid Bonk/" .. ACCENT .. "/12",
+  "fewer characters again: the rows left over are hidden")
 
 -- The saved Sessions in the tab: newest first, of every character.
 relog(0, "Hunty Bonk")
@@ -657,9 +735,6 @@ gd("stop")
 check(#GoldDiggerDB.saved == 4 and GoldDiggerDB.saved[4].character == "Hunty Bonk", "the second character stops its Session: four are saved")
 gd("")
 hub = OmnyForeverHub
-local function plain(text)
-  return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"))
-end
 -- The visible rows of the list that have the field `field` ("date": a
 -- Session's row, "haulSplit": the opened one's split bar, "count": an item's row), top to bottom, and a row's texts.
 local function listRows(field)
@@ -693,10 +768,6 @@ local function zonesOf(rows)
   for i, row in ipairs(rows) do names[i] = row.zone.text .. "/" .. row.time.text end
   return table.concat(names, ", ")
 end
--- What the game's tooltip was last given: its title and lines.
-local tooltip = {}
-GameTooltip.SetText = function(_, text) tooltip = { title = text, lines = {} } end
-GameTooltip.AddLine = function(_, text) tooltip.lines[#tooltip.lines + 1] = plain(text) end
 
 -- Four saved Sessions: S1 Felwood (Omny, the first, 32:00), the empty one
 -- (Omny, Tanaris), the long one (Omny, Tanaris, started at the same second
@@ -877,7 +948,8 @@ _G.date = function() error("no date") end
 _G.UnitName = function() return "Omny Bonk" end
 setGold(6)
 tick(1)
-check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("Today | - | 7 days | -", 1, true) ~= nil,
+check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("Today | - | 7 days | -", 1, true) ~= nil
+  and chartBars() == "" and dayTooltip(30) == " | ",
   "a client without a date records nothing and shows no change, without an error")
 
 gd("stop")

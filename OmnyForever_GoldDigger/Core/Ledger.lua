@@ -22,6 +22,21 @@ function Ledger.Day(year, month, day)
   return era * 146097 + dayOfEra - 719468
 end
 
+-- The calendar date of a day number as year, month, day (20796 -> 2026, 12,
+-- 9); the other way round of Ledger.Day.
+function Ledger.Date(dayNumber)
+  local z = dayNumber + 719468
+  local era = math.floor(z / 146097)
+  local dayOfEra = z - era * 146097
+  local yearOfEra = math.floor((dayOfEra - math.floor(dayOfEra / 1460) + math.floor(dayOfEra / 36524)
+    - math.floor(dayOfEra / 146096)) / 365)
+  local dayOfYear = dayOfEra - (365 * yearOfEra + math.floor(yearOfEra / 4) - math.floor(yearOfEra / 100)) -- from 1 March
+  local mp = math.floor((5 * dayOfYear + 2) / 153)
+  local day = dayOfYear - math.floor((153 * mp + 2) / 5) + 1
+  local month = mp < 10 and mp + 3 or mp - 9
+  return yearOfEra + era * 400 + (month <= 2 and 1 or 0), month, day
+end
+
 -- Whether v is a whole number from 0 up (a day, an amount of copper).
 local function isCount(v)
   return type(v) == "number" and v >= 0 and v == math.floor(v)
@@ -138,4 +153,29 @@ function Ledger:Change(today, days)
     change = change + now - (before or c.first)
   end
   return change
+end
+
+-- The account's change on each of the last `days` days as of `today`, the
+-- oldest first and today last: { { day, change }, ... }. A day's change is,
+-- summed over the characters played that day, its last value of that day
+-- against its last value before it (a character's first day counts from its
+-- first value, as in Change). `change` is nil on a day no character was
+-- played: nothing is known of it, which is not the same as 0.
+function Ledger:DailyChanges(today, days)
+  local first = today - days + 1
+  local list = {}
+  for day = first, today do list[#list + 1] = { day = day } end
+  -- Per character one walk through the days, carrying its last value on.
+  for _, c in pairs(self.characters) do
+    local _, before = latest(c, first - 1)
+    local last = before or c.first
+    for i, entry in ipairs(list) do
+      local value = c.days[entry.day]
+      if value then
+        list[i].change = (entry.change or 0) + value - last
+        last = value
+      end
+    end
+  end
+  return list
 end

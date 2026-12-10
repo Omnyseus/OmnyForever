@@ -140,10 +140,16 @@ local function recordGold(unsure)
   if ledger:Record(g.name, g.day, g.copper) then ns.Tab.Refresh() end
 end
 
--- What the tab's Ledger shows: { total, characters (Ledger:Characters) };
--- nil before login.
-function App.Ledger()
-  return ledger and { total = ledger:Total(), characters = ledger:Characters() }
+-- What the tab's Ledger shows: { total, characters (Ledger:Characters),
+-- current (the logged-in character, under the name the Ledger keeps it as;
+-- nil when the client gives none), days (Ledger:DailyChanges over the last
+-- `days` days, today last; nil when the client gives no date) }; nil before
+-- login.
+function App.Ledger(days)
+  if not ledger then return nil end
+  local day = today()
+  return { total = ledger:Total(), characters = ledger:Characters(), current = (ns.Game.Character()),
+    days = day and ledger:DailyChanges(day, days) }
 end
 
 -- The account's change over the last `days` days (1 = today); nil before
