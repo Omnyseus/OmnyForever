@@ -54,7 +54,7 @@ A new Omny Forever Module, **DustBuster** (violet `#A335EE`, `/dust`). For every
   - A bound item no one can disenchant gets nothing.
   - Each character's skill is remembered per account when it logs in and when its skills change.
 - **Badge**:
-  - A small outlined text in the icon's top right corner: "DE" violet, "V" gold, "AH" light blue, "?" grey. The top left (item level), the bottom (bind text, count) and the bottom left quarter (EllesmereUI's protect lock) are taken.
+  - A small outlined text in the icon's bottom right corner (the stack count's place, which armor and weapons never use): "DE" violet, "V" gold, "AH" light blue, "?" grey. The top is taken by EllesmereUI's item level (it reached into the top right corner in game, 2026-12-10), the bottom left by the bind text and the protect lock.
   - Bags only, no bank. EllesmereUIBags through its public `EUI_Bags.RegisterItemOverlayIcon(name, fn)`; Blizzard's bags best effort (guarded hooks).
   - Refreshed when prices, skill or settings change.
 - **Tooltip** (`TooltipDataProcessor.AddTooltipPostCall`, as UwUnravelator) on every item tooltip:

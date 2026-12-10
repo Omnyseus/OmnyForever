@@ -1,7 +1,8 @@
 -- DustBuster: the Badge of each item in the bags (bags 0-4, not the bank):
--- "DE", "V", "AH" or "?" in the top right corner of the item's icon (the top
--- left holds EllesmereUI's item level, the bottom the bind text and count,
--- the bottom left quarter its protect lock).
+-- "DE", "V", "AH" or "?" in the bottom right corner of the item's icon:
+-- where the stack count goes, which armor and weapons never have. (The top
+-- holds EllesmereUI's item level, which reaches into the top right corner
+-- (seen in game 2026-12-10), the bottom left its bind text and protect lock.)
 --
 -- EllesmereUIBags paints its slots through its public overlay API
 -- (EUI_Bags.RegisterItemOverlayIcon); Blizzard's bags are hooked where they
@@ -25,7 +26,7 @@ local function badgeText(host)
   local t = host:CreateFontString(nil, "OVERLAY")
   local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
   if not pcall(t.SetFont, t, font, 10, "OUTLINE") and t.SetFontObject then t:SetFontObject("NumberFontNormalSmall") end
-  t:SetPoint("TOPRIGHT", host, "TOPRIGHT", -1, -2)
+  t:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -1, 2)
   return t
 end
 

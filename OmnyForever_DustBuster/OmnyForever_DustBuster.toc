@@ -2,7 +2,7 @@
 ## Title: Omny Forever |cffa335ee[DustBuster]|r
 ## Notes: Disenchant, vendor or auction house? Marks each disenchantable item with what earns the most.
 ## Author: Omny
-## Version: 0.5.0
+## Version: 0.5.1
 ## Group: OmnyForever
 ## Category: Omny Forever
 ## IconTexture: Interface\AddOns\OmnyForever\Media\Icon

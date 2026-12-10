@@ -35,3 +35,7 @@
 
 - Badge: 10 pt outlined text, top right (-1, -2). DE violet (a lighter violet than the accent, to read on the dark icons), V gold, AH light blue, ? grey.
 - Code review fixed: item ID and bound from EllesmereUI's data now pass the secret check; the appraisal inside the bags' update is guarded; one container call per slot instead of two; hidden buttons are not repainted.
+
+### 2026-12-10: Badge moved to the bottom right (DustBuster 0.5.1)
+
+In game the Badge in the top right corner ran into EllesmereUI's item level ("45" plus "AH"). Now bottom right, the stack count's place: armor and weapons never stack, so it is free on every item with a Badge. In-game check: the Badge next to the bind text ("BoE") on a narrow icon, both readable.
