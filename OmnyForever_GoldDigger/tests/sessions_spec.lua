@@ -243,3 +243,83 @@ H.test("the character's current Session is no saved one and is never the best", 
   sessions:AddMoney("Omny Bonk", 999999)
   H.eq(sessions:Best() == saved, true)
 end)
+
+-- A Session saved by `character` in `zone`, started at `start`: `seconds` of
+-- running time and `copper` looted.
+local function savedAt(sessions, character, zone, start, seconds, copper)
+  sessions:Start(character, zone, start)
+  sessions:AddMoney(character, copper)
+  return sessions:Stop(character, start + seconds)
+end
+local function zones(list)
+  local names = {}
+  for i, s in ipairs(list) do names[i] = s.zone end
+  return names
+end
+
+H.test("the saved Sessions are sorted by their date at first, the latest started on top", function()
+  local sessions = Sessions.Open({})
+  sessions:Start("Hunty Bonk", "Tanaris", 500) -- started first, stopped last
+  savedAt(sessions, "Omny Bonk", "Felwood", 1000, 600, 100)
+  savedAt(sessions, "Omny Bonk", "Winterspring", 3000, 600, 100)
+  sessions:Stop("Hunty Bonk", 9000)
+  H.eq({ sessions:Sort() }, { "date", false })
+  H.eq(zones(sessions:Sorted()), { "Winterspring", "Felwood", "Tanaris" })
+end)
+
+H.test("sorted by Haul or by Rate the highest is on top, of equal ones the newer", function()
+  local sessions = Sessions.Open({})
+  savedAt(sessions, "Omny Bonk", "Felwood", 1000, 3600, 100000) -- Haul 10g, 10g / h
+  savedAt(sessions, "Omny Bonk", "Winterspring", 9000, 1800, 60000) -- Haul 6g, 12g / h
+  savedAt(sessions, "Omny Bonk", "Tanaris", 20000, 7200, 150000) -- Haul 15g, 7g 50s / h
+  savedAt(sessions, "Omny Bonk", "Azshara", 40000, 3600, 100000) -- Haul 10g, 10g / h
+  sessions:SortBy("haul")
+  H.eq({ sessions:Sort() }, { "haul", false })
+  H.eq(zones(sessions:Sorted()), { "Tanaris", "Azshara", "Felwood", "Winterspring" })
+  sessions:SortBy("rate")
+  H.eq({ sessions:Sort() }, { "rate", false })
+  H.eq(zones(sessions:Sorted()), { "Winterspring", "Azshara", "Felwood", "Tanaris" })
+end)
+
+H.test("a second click on the same header turns the order round, a third back", function()
+  local sessions = Sessions.Open({})
+  savedAt(sessions, "Omny Bonk", "Felwood", 1000, 3600, 100000)
+  savedAt(sessions, "Omny Bonk", "Winterspring", 9000, 1800, 60000)
+  savedAt(sessions, "Omny Bonk", "Tanaris", 20000, 7200, 150000)
+  sessions:SortBy("date")
+  H.eq({ sessions:Sort() }, { "date", true })
+  H.eq(zones(sessions:Sorted()), { "Felwood", "Winterspring", "Tanaris" })
+  sessions:SortBy("haul")
+  H.eq({ sessions:Sort() }, { "haul", false }, "another header: its own order, the highest first")
+  sessions:SortBy("haul")
+  H.eq(zones(sessions:Sorted()), { "Winterspring", "Felwood", "Tanaris" })
+  sessions:SortBy("haul")
+  H.eq({ sessions:Sort() }, { "haul", false })
+end)
+
+H.test("the order is kept in GoldDiggerDB; an unknown or broken one is the date's", function()
+  local db = {}
+  local sessions = Sessions.Open(db)
+  sessions:SortBy("rate")
+  sessions:SortBy("rate")
+  H.eq({ Sessions.Open(db):Sort() }, { "rate", true })
+  sessions:SortBy("zone") -- no such order: nothing changes
+  H.eq({ Sessions.Open(db):Sort() }, { "rate", true })
+  H.eq({ Sessions.Open({ sort = { by = "gold", reversed = true } }):Sort() }, { "date", false })
+  H.eq({ Sessions.Open({ sort = "rate" }):Sort() }, { "date", false })
+  local opened = { sort = { by = "haul", reversed = "yes" } }
+  H.eq({ Sessions.Open(opened):Sort() }, { "haul", false })
+end)
+
+H.test("the saved Sessions' Hauls add up to their total; the current Session is no part of it", function()
+  local sessions = Sessions.Open({})
+  H.eq(sessions:TotalHaul(), 0)
+  savedAt(sessions, "Omny Bonk", "Felwood", 1000, 3600, 100000)
+  sessions:Start("Omny Bonk", "Tanaris", 9000)
+  sessions:AddMoney("Omny Bonk", 2551)
+  sessions:AddItem("Omny Bonk", { id = 14047, link = "[Runenstoff]", count = 2 }, { vendor = 400 }) -- items count too
+  sessions:Stop("Omny Bonk", 9600)
+  sessions:Start("Omny Bonk", "Winterspring", 20000)
+  sessions:AddMoney("Omny Bonk", 999999)
+  H.eq(sessions:TotalHaul(), 103351)
+end)

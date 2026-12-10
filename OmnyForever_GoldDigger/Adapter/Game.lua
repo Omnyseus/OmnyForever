@@ -217,6 +217,18 @@ function Game.DateText(t)
   if ok then return text(v) end
 end
 
+-- The time `t` (seconds since 1970) as local { year, month, day, hour, min }
+-- (Format.ShortDate); nil when the client cannot say.
+function Game.DateParts(t)
+  if type(t) ~= "number" then return nil end
+  local ok, v = pcall(date, "*t", t)
+  if not ok or Game.IsSecret(v) or type(v) ~= "table" then return nil end
+  for _, field in ipairs({ "year", "month", "day", "hour", "min" }) do
+    if Game.IsSecret(v[field]) or type(v[field]) ~= "number" then return nil end
+  end
+  return { year = v.year, month = v.month, day = v.day, hour = v.hour, min = v.min }
+end
+
 -- The icon of item `id` (the client knows it before the item is loaded); a
 -- question mark when it gives none.
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -239,6 +251,18 @@ function Game.ShowItemTooltip(owner, link)
   pcall(function()
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+  end)
+end
+
+-- Shows the game's tooltip at `owner` with `title` and below it `lines`
+-- (texts); nothing when the client cannot.
+function Game.ShowTextTooltip(owner, title, lines)
+  if type(GameTooltip) ~= "table" then return end
+  pcall(function()
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(title, 1, 1, 1)
+    for _, line in ipairs(lines) do GameTooltip:AddLine(line, 0.8, 0.82, 0.85) end
     GameTooltip:Show()
   end)
 end

@@ -476,8 +476,8 @@ check(not windowShown(), "the window hides when the Session is stopped")
 check(current("Hunty Bonk").state == "paused", "the other character's Session is untouched")
 gd("")
 hub = OmnyForeverHub
-check(has(visibleTexts(hub), "1 saved Session") and hubButton("Start Session") ~= nil,
-  "the tab counts the saved Session and offers Start again")
+check(has(visibleTexts(hub), "1 \194\183 total 1|cffffd100g|r 36|cffc7c7cfs|r 7|cffeda55fc|r") and hubButton("Start Session") ~= nil,
+  "the tab counts the saved Session with the total of the Hauls and offers Start again")
 check(has(visibleTexts(hub), "Best Rate so far: 2|cffffd100g|r 55|cffc7c7cfs|r 13|cffeda55fc|r / h in Felwood"),
   "the card names the best Rate of the saved Sessions and its zone")
 gd("start")
@@ -660,8 +660,8 @@ hub = OmnyForeverHub
 local function plain(text)
   return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"))
 end
--- The visible rows of the list that have the field `field` ("detail": a
--- Session's row, "count": an item's row), top to bottom, and a row's texts.
+-- The visible rows of the list that have the field `field` ("date": a
+-- Session's row, "haulSplit": the opened one's split bar, "count": an item's row), top to bottom, and a row's texts.
 local function listRows(field)
   local rows = {}
   for _, w in ipairs(widgets) do
@@ -680,124 +680,184 @@ local function hubTexts()
   return texts
 end
 local function dateOf(t) return os.date("%Y-%m-%d %H:%M", t) end
-local sessionRows = listRows("detail")
-check(#sessionRows == 4 and has(hubTexts(), "4 saved Sessions") and not has(hubTexts(), "No saved Sessions yet"),
-  "the tab lists the four saved Sessions")
-check(rowText(sessionRows[1]) == "+ | Tanaris | Hunty Bonk, " .. dateOf(huntyStart) .. ", Time 10:00 | Haul 70c | Rate 4s 20c / h | x",
-  "the newest is on top, the second character's, with its name: zone, character, date, running time, Haul, Rate")
-check(rowText(sessionRows[4]) == "+ | Felwood | Omny Bonk, " .. dateOf(1765270800) .. ", Time 32:00 | Haul 1g 36s 7c | Rate 2g 55s 13c / h | x",
-  "the oldest is at the bottom")
+local function shortDate(t) return os.date("%d.%m. %H:%M", t) end -- this year: no year
+-- The header's sortable labels ("date", "haul", "rate") of the open tab.
+local function theHeaders()
+  for _, w in ipairs(widgets) do
+    if rawget(w, "headers") and isInside(w, hub) then return w.headers end
+  end
+end
+local function headerText(by) return theHeaders()[by].label.text end
+local function zonesOf(rows)
+  local names = {}
+  for i, row in ipairs(rows) do names[i] = row.zone.text .. "/" .. row.time.text end
+  return table.concat(names, ", ")
+end
+-- What the game's tooltip was last given: its title and lines.
+local tooltip = {}
+GameTooltip.SetText = function(_, text) tooltip = { title = text, lines = {} } end
+GameTooltip.AddLine = function(_, text) tooltip.lines[#tooltip.lines + 1] = plain(text) end
+
+-- Four saved Sessions: S1 Felwood (Omny, the first, 32:00), the empty one
+-- (Omny, Tanaris), the long one (Omny, Tanaris, started at the same second
+-- as the empty one, saved after it) and Hunty's (Tanaris, started between).
+local sessionRows = listRows("date")
+check(#sessionRows == 4 and has(hubTexts(), "4 \194\183 total 10g 29s 14c") and not has(hubTexts(), "No saved Sessions yet"),
+  "the tab lists the four saved Sessions; the heading counts them and adds up their Hauls")
+check(has(hubTexts(), "ZONE") and headerText("date") == "DATE v" and headerText("haul") == "HAUL" and has(hubTexts(), "TIME")
+  and headerText("rate") == "RATE / H" and textTint(theHeaders().date.label) == ACCENT and textTint(theHeaders().haul.label) == 0.361,
+  "a header names the columns; Date is the active order (accent, v), the others faint")
+check(zonesOf(sessionRows) == "Tanaris/0:00, Tanaris/0:00, Tanaris/10:00, Felwood/32:00"
+  and sessionRows[1].entry.session == GoldDiggerDB.saved[3] and sessionRows[2].entry.session == GoldDiggerDB.saved[2],
+  "sorted by date, the latest started on top (of two started in the same second the one saved later)")
+check(rowText(sessionRows[4]) == "+ | Best | Felwood | " .. shortDate(1765270800) .. " | 32:00 | 1g 36s 7c | 2g 55s 13c | x",
+  "a row is one line: mark, the Best tag, zone, date (no year in this year), time, Haul, Rate, x")
+check(rowText(sessionRows[3]) == "+ | Tanaris | " .. shortDate(huntyStart) .. " | 10:00 | 70c | 4s 20c | x"
+  and not sessionRows[3].best:IsShown() and not sessionRows[1].best:IsShown(),
+  "the character is no column; only the best Session has the Best tag")
+check(sessionRows[4].rateWidth == 96 and sessionRows[3].rateWidth == 2 and sessionRows[1].rateWidth == 0
+  and sessionRows[4].rateBar:IsShown() and not sessionRows[1].rateBar:IsShown(),
+  "the Rate's bar is as wide as its share of the best Rate (none without a Rate)")
+check(tint(sessionRows[1].fill) == 0.063 and tint(sessionRows[2].fill) == 0.078 and tint(sessionRows[3].fill) == 0.063
+  and not sessionRows[1].stripe:IsShown(), "even rows are a little lighter")
+sessionRows[3].scripts.OnEnter(sessionRows[3])
+check(tooltip.title == "Tanaris" and table.concat(tooltip.lines, " | ") == "Hunty Bonk | Started " .. dateOf(huntyStart)
+  .. " | Time 10:00 | Haul 70c | Rate 4s 20c / h", "the mouse over a row names character, start, time, Haul and Rate")
 check(#listRows("count") == 0, "no Session is open at first")
 
--- A click opens a Session: its split and its items, the most valuable first.
--- The list is 287 px high below the Session card: four Session rows (38 px
--- each with the gap), three part rows and four item rows (20 px each) fit,
--- the rest is scrolled to.
+-- The headers sort; a second click turns the order round; the order is kept.
+theHeaders().haul:Click()
+sessionRows = listRows("date")
+check(zonesOf(sessionRows) == "Tanaris/0:00, Felwood/32:00, Tanaris/10:00, Tanaris/0:00" and sessionRows[1].entry.session == GoldDiggerDB.saved[3]
+  and headerText("haul") == "HAUL v" and headerText("date") == "DATE" and textTint(theHeaders().haul.label) == ACCENT
+  and textTint(theHeaders().date.label) == 0.361, "a click on Haul sorts by it, the biggest first")
+theHeaders().haul:Click()
+sessionRows = listRows("date")
+check(zonesOf(sessionRows) == "Tanaris/0:00, Tanaris/10:00, Felwood/32:00, Tanaris/0:00" and sessionRows[1].entry.session == GoldDiggerDB.saved[2]
+  and headerText("haul") == "HAUL ^", "a second click turns the order round (^)")
+theHeaders().rate:Click()
+sessionRows = listRows("date")
+check(zonesOf(sessionRows) == "Felwood/32:00, Tanaris/10:00, Tanaris/0:00, Tanaris/0:00" and sessionRows[3].entry.session == GoldDiggerDB.saved[3]
+  and headerText("rate") == "RATE / H v" and headerText("haul") == "HAUL", "a click on Rate sorts by it, the highest first")
+check(tint(sessionRows[2].fill) == 0.078, "the zebra follows the rows' order")
+reload()
+gd("")
+hub = OmnyForeverHub
+sessionRows = listRows("date")
+check(GoldDiggerDB.sort.by == "rate" and GoldDiggerDB.sort.reversed == false and headerText("rate") == "RATE / H v"
+  and zonesOf(sessionRows) == "Felwood/32:00, Tanaris/10:00, Tanaris/0:00, Tanaris/0:00",
+  "the order is kept in GoldDiggerDB.sort and is the same after a /reload")
+theHeaders().date:Click()
+sessionRows = listRows("date")
+check(headerText("date") == "DATE v" and zonesOf(sessionRows) == "Tanaris/0:00, Tanaris/0:00, Tanaris/10:00, Felwood/32:00",
+  "a click on Date sorts by date again, the latest first")
+
+-- A click opens a Session: the split bar of its Haul and its items, the most valuable first.
+-- The list is 269 px high below the header: four Session rows (26 px each
+-- with the gap), the split bar (36) and six item rows (20) fit.
 _G.C_Item = { GetItemIconByID = function(id) return "icon:" .. id end }
 local list
 for _, w in ipairs(widgets) do if rawget(w, "list") and isInside(w, hub) then list = w.list end end
 sessionRows[4]:Click()
--- The parts of the open Session's Haul, as the tab shows them.
-local function partsText()
-  local texts = {}
-  for i, row in ipairs(listRows("part")) do texts[i] = rowText(row) end
-  return table.concat(texts, ", ")
+-- The split bar of the open Session, as the tab shows it: its legend and widths.
+local function theSplit()
+  local rows = listRows("haulSplit")
+  if #rows ~= 1 then return nil end
+  local bar = rows[1].haulSplit
+  return plain(bar.legend.money.text) .. ", " .. plain(bar.legend.vendor.text) .. ", " .. plain(bar.legend.auction.text), bar.widths
 end
-check(partsText() == "Money | 1g 3s, Vendor-valued items | 33s 7c, Auction-valued items | 0c",
-  "an opened Session shows its Haul split into money, vendor-valued and auction-valued items")
-check(#listRows("count") == 4 and has(hubTexts(), "4 saved Sessions  -  scroll for more"),
-  "its items run past the bottom of the list, which says so")
-list.scripts.OnMouseWheel(list, -1) -- two Session rows up: all six items in view
+local legend, widths = theSplit()
+check(legend == "Money 1g 3s, Vendor 33s 7c, Auction 0c" and widths.money == 335 and widths.vendor == 108 and widths.auction == 0,
+  "an opened Session shows its Haul as the split bar with its legend (444 px)")
 local itemRows = listRows("count")
-check(#itemRows == 6 and rowText(itemRows[1]) == "[Runenstoff] | x6 | vendor | 24s"
-  and rowText(itemRows[2]) == "[Gromsblut] | x2 | vendor | 5s" and rowText(itemRows[5]) == "[Angeschlagene Klaue] | x1 | vendor | 7c"
-  and rowText(itemRows[6]) == "[Reliktkastenschl\195\188ssel] | x1 | vendor | 0c",
-  "and its items: name, count, price source, Item Value, sorted by value")
-check(itemRows[1].icon.icon.texture == "icon:14047", "each item row has the item's icon")
+check(#itemRows == 6 and not has(hubTexts(), "scroll for more") and rowText(itemRows[1]) == "[Runenstoff] | x6 | Vendor | 24s"
+  and rowText(itemRows[2]) == "[Gromsblut] | x2 | Vendor | 5s" and rowText(itemRows[5]) == "[Angeschlagene Klaue] | x1 | Vendor | 7c"
+  and rowText(itemRows[6]) == "[Reliktkastenschl\195\188ssel] | x1 | Vendor | 0c",
+  "and its items: name, count, price source tag, Item Value, sorted by value")
+check(itemRows[1].name.text:find("|cffffffff", 1, true) == 1 and itemRows[1].icon.icon.texture == "icon:14047"
+  and textTint(itemRows[1].source.text) == 0.78,
+  "each item row has the item's icon, its name in the link's quality colour, a grey Vendor tag")
 local tooltipLink
 GameTooltip.SetHyperlink = function(_, link) tooltipLink = link end
 itemRows[1].scripts.OnEnter(itemRows[1])
 check(tooltipLink == itemLink(14047), "the mouse over an item row shows the item's tooltip")
-list.scripts.OnMouseWheel(list, 1) -- back to the top
-check(rowText(sessionRows[4]):sub(1, 1) == "-", "the open Session's row is marked")
+check(rowText(sessionRows[4]):sub(1, 1) == "-" and sessionRows[4].stripe:IsShown() and tint(sessionRows[4].fill) == 0.110
+  and textTint(sessionRows[4].zone) == ACCENT, "the open Session's row is marked, tinted, with the accent stripe and zone")
 sessionRows[4]:Click()
-check(#listRows("count") == 0 and rowText(sessionRows[4]):sub(1, 1) == "+", "a second click closes it")
-sessionRows[1]:Click()
+check(#listRows("count") == 0 and rowText(sessionRows[4]):sub(1, 1) == "+" and not sessionRows[4].stripe:IsShown(),
+  "a second click closes it")
+sessionRows[3]:Click()
 itemRows = listRows("count")
-check(#itemRows == 1 and rowText(itemRows[1]) == "[Dunkle Rune] | x1 | not valued yet | ?"
-  and partsText() == "Money | 70c, Vendor-valued items | 0c, Auction-valued items | 0c",
-  "an item the client did not know is listed as not valued yet")
+check(#itemRows == 1 and rowText(itemRows[1]) == "[Dunkle Rune] | x1 | ? | ?" and textTint(itemRows[1].value) == 0.361
+  and theSplit() == "Money 70c, Vendor 0c, Auction 0c",
+  "an item the client did not know is listed with a faint ? as tag and value")
 itemLoaded(20520, { name = "Dunkle Rune", quality = 1, sellPrice = 50 })
-check(rowText(listRows("count")[1]) == "[Dunkle Rune] | x1 | vendor | 50c" and rowText(sessionRows[1]):find("Haul 1s 20c", 1, true) ~= nil,
+check(rowText(listRows("count")[1]) == "[Dunkle Rune] | x1 | Vendor | 50c" and rowText(sessionRows[3]):find("| 1s 20c |", 1, true) ~= nil,
   "and valued in the saved Session once the client knows it")
 
 -- The Session with items at both price sources is longer than the list: the mouse wheel scrolls.
-sessionRows[2]:Click()
+sessionRows[1]:Click()
 itemRows = listRows("count")
-check(#itemRows == 8 and #listRows("detail") == 2 and rowText(itemRows[1]) == "[Lebende Essenz] | x2 | auction | 8g",
-  "opening another Session closes the first; eight of its nine items are in view")
-check(partsText() == "Money | 0c, Vendor-valued items | 42s 7c, Auction-valued items | 8g 50s 30c"
-  and rowText(itemRows[2]) == "[Runenstoff] | x3 | auction | 50s" and rowText(itemRows[3]) == "[Arkanistengurt] | x1 | vendor | 25s"
-  and rowText(itemRows[5]) == "[Runenstoff] | x1 | vendor | 4s" and rowText(itemRows[7]) == "[Angeschlagene Klaue] | x1 | auction | 30c"
-  and rowText(itemRows[8]) == "[Angeschlagene Klaue] | x1 | vendor | 7c",
+check(#itemRows == 9 and #listRows("date") == 3 and rowText(itemRows[1]) == "[Lebende Essenz] | x2 | AH | 8g"
+  and textTint(itemRows[1].source.text) == 0.549, "opening another Session closes the first; its nine items are in view")
+legend = theSplit()
+check(legend == "Money 0c, Vendor 42s 7c, Auction 8g 50s 30c"
+  and rowText(itemRows[2]) == "[Runenstoff] | x3 | AH | 50s" and rowText(itemRows[3]) == "[Arkanistengurt] | x1 | Vendor | 25s"
+  and rowText(itemRows[5]) == "[Runenstoff] | x1 | Vendor | 4s" and rowText(itemRows[7]) == "[Angeschlagene Klaue] | x1 | AH | 30c"
+  and rowText(itemRows[8]) == "[Angeschlagene Klaue] | x1 | Vendor | 7c",
   "the same item at both price sources has two rows; the split adds each to its part")
-check(has(hubTexts(), "4 saved Sessions  -  scroll for more"), "a list longer than the page says so")
+check(has(hubTexts(), "4 \194\183 total 10g 29s 64c  -  scroll for more"), "a list longer than the page says so")
 list.scripts.OnMouseWheel(list, -1)
-check(#listRows("detail") == 2 and #listRows("count") == 9 and #listRows("part") == 3
-  and rowText(listRows("detail")[2]):find("Felwood", 1, true) ~= nil,
-  "the mouse wheel scrolls the list down")
+check(#listRows("date") == 3 and #listRows("count") == 9 and #listRows("haulSplit") == 0
+  and listRows("date")[3].entry.session == GoldDiggerDB.saved[1], "the mouse wheel scrolls the list down, to its last row")
 itemRows = listRows("count")
 itemRows[1].scripts.OnMouseWheel(itemRows[1], -1)
-check(#listRows("detail") == 2 and #listRows("count") == 9 and #listRows("part") == 1,
-  "over a row too, as far as the last row")
-itemRows[1].scripts.OnMouseWheel(itemRows[1], -1)
-check(#listRows("part") == 1, "at the end it scrolls no further")
+check(#listRows("date") == 3 and #listRows("count") == 9 and #listRows("haulSplit") == 0,
+  "over a row too; at the end it scrolls no further")
 itemRows[1].scripts.OnMouseWheel(itemRows[1], 1)
-list.scripts.OnMouseWheel(list, 1)
-check(#listRows("detail") == 2 and rowText(listRows("detail")[1]):find("Hunty Bonk", 1, true) ~= nil, "and back up")
+check(#listRows("haulSplit") == 1 and listRows("date")[1].entry.session == GoldDiggerDB.saved[3], "and back up")
 
 -- Scrolled down, another Session is opened: the clicked row stays in view,
 -- though the long one above it closes.
 list.scripts.OnMouseWheel(list, -1)
-listRows("detail")[1]:Click() -- the empty one, the long one's row is scrolled away
-sessionRows = listRows("detail")
-check(#sessionRows == 4 and rowText(sessionRows[3]):sub(1, 1) == "-" and partsText():find("No items looted.", 1, true) ~= nil
+listRows("date")[1]:Click() -- the empty one, the long one's row is scrolled away
+sessionRows = listRows("date")
+check(#sessionRows == 4 and rowText(sessionRows[2]):sub(1, 1) == "-" and has(hubTexts(), "No items looted.")
   and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
   "opening a Session while scrolled keeps it in view; one without items says so")
-sessionRows[2]:Click()
-check(#listRows("count") == 8, "the long one is open again")
+sessionRows[1]:Click()
+check(#listRows("count") == 9, "the long one is open again")
 
 -- Delete: asks first.
 local confirm
 for _, w in ipairs(widgets) do if rawget(w, "confirm") and isInside(w, hub) then confirm = w.confirm end end
 check(not confirm:IsVisible(), "no question before a delete is asked for")
-list.scripts.OnMouseWheel(list, -1) -- the two older Sessions below the long one in view
-sessionRows = listRows("detail")
-check(#sessionRows == 2 and rowText(sessionRows[1]):find("Tanaris | Omny Bonk", 1, true) ~= nil, "scrolled to the older Sessions")
+list.scripts.OnMouseWheel(list, -1) -- the Sessions below the long one in view
+sessionRows = listRows("date")
+check(#sessionRows == 3 and sessionRows[1].entry.session == GoldDiggerDB.saved[2], "scrolled to the older Sessions")
 sessionRows[1].delete:Click()
 check(confirm:IsVisible() and has(hubTexts(), "Delete this saved Session?") and #GoldDiggerDB.saved == 4
   and plain(confirm.note.text):find("Tanaris: Omny Bonk, .-, Time 0:00, Haul 0c") ~= nil,
   "the x of a row asks before deleting, naming the Session")
 confirm.cancel:Click()
-check(not confirm:IsVisible() and #GoldDiggerDB.saved == 4 and #listRows("detail") == 2, "Cancel deletes nothing")
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 4 and #listRows("date") == 3, "Cancel deletes nothing")
 sessionRows[1].delete:Click()
 confirm.delete:Click()
-check(not confirm:IsVisible() and #GoldDiggerDB.saved == 3 and #listRows("detail") == 1 and has(hubTexts(), "3 saved Sessions")
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 3 and #listRows("date") == 2 and has(hubTexts(), "3 \194\183 total 10g 29s 64c")
   and GoldDiggerDB.saved[1].zone == "Felwood" and #GoldDiggerDB.saved[2].items == 9 and GoldDiggerDB.saved[3].character == "Hunty Bonk",
   "Delete deletes that Session and no other")
 check(#listRows("count") == 9, "the open Session stays open")
 list.scripts.OnMouseWheel(list, 1)
-listRows("detail")[2].delete:Click()
+listRows("date")[1].delete:Click()
 confirm.delete:Click()
-check(#GoldDiggerDB.saved == 2 and #listRows("detail") == 2 and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
+check(#GoldDiggerDB.saved == 2 and #listRows("date") == 2 and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
   "deleting the open Session takes its items from the list")
 reload()
 gd("")
 hub = OmnyForeverHub
-sessionRows = listRows("detail")
-check(#sessionRows == 2 and rowText(sessionRows[1]):find("Hunty Bonk", 1, true) ~= nil
-  and rowText(sessionRows[2]):find("Felwood | Omny Bonk", 1, true) ~= nil and #listRows("count") == 0,
-  "after a /reload the list shows what is left, closed")
+sessionRows = listRows("date")
+check(#sessionRows == 2 and sessionRows[1].zone.text == "Tanaris" and rowText(sessionRows[2]):find("| Best | Felwood |", 1, true) ~= nil
+  and #listRows("count") == 0, "after a /reload the list shows what is left, closed")
 _G.C_Item = nil
 
 -- A client that gives no name, and broken saved variables.
@@ -822,7 +882,7 @@ check(next(GoldDiggerDB.ledger.characters) == nil and ledgerTexts():find("Today 
 
 gd("stop")
 gd("")
-check(rowText(listRows("detail")[1]):find("Tanaris | ?, no date, Time 0:00", 1, true) ~= nil,
+check(rowText(listRows("date")[1]):find("Tanaris | no date | 0:00", 1, true) ~= nil,
   "a Session saved without a character name on a client without a date is listed all the same")
 
 io.write("\nsmoke passed\n")

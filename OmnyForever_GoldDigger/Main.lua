@@ -41,9 +41,27 @@ function App.Saved()
   return sessions and sessions:Saved() or {}
 end
 
--- The same, newest first: the tab's list.
-function App.Newest()
-  return sessions and sessions:Newest() or {}
+-- The same in the order the tab's headers chose (Sessions:Sorted), and that
+-- order: what they are sorted by ("date", "haul", "rate") and whether reversed.
+function App.Sorted()
+  return sessions and sessions:Sorted() or {}
+end
+
+function App.Sort()
+  if sessions then return sessions:Sort() end
+  return "date", false
+end
+
+-- A click on the tab's header `by`: sorts by it, or turns the order round.
+function App.SortBy(by)
+  if not sessions then return end
+  sessions:SortBy(by)
+  ns.Tab.Refresh()
+end
+
+-- The Hauls of the saved Sessions added up (copper).
+function App.TotalHaul()
+  return sessions and sessions:TotalHaul() or 0
 end
 
 -- The best saved Session of the account and its Rate (Sessions:Best), nothing when there is none.
@@ -51,7 +69,7 @@ function App.Best()
   if sessions then return sessions:Best() end
 end
 
--- Deletes the saved Session `session` (one of App.Newest), for good.
+-- Deletes the saved Session `session` (one of App.Sorted), for good.
 function App.Delete(session)
   if sessions and sessions:Delete(session) then refresh() end
 end

@@ -28,3 +28,13 @@ function Format.Change(copper)
   if c == 0 then return "0c" end
   return (copper < 0 and "-" or "+") .. Format.Money(c)
 end
+
+-- A saved Session's date and time as "09.12. 21:14" (day.month. hour:minute);
+-- of another year than `thisYear` (or when that is not known) with the year
+-- in two digits, "09.12.25 21:14". `at` is { year, month, day, hour, min }
+-- (as date("*t") gives it); nil when there is none.
+function Format.ShortDate(at, thisYear)
+  if not at then return nil end
+  local year = at.year == thisYear and "" or string.format("%02d", at.year % 100)
+  return string.format("%02d.%02d.%s %02d:%02d", at.day, at.month, year, at.hour, at.min)
+end

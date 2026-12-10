@@ -193,3 +193,51 @@ function Sessions:Best()
   end
   return best, bestRate
 end
+
+-- How the saved Sessions are sorted: by "date" (when they started), "haul"
+-- or "rate", and whether that order is reversed. Kept in GoldDiggerDB.sort.
+local SORT_KEYS = {
+  date = function(s) return s.startedAt or s.stoppedAt or 0 end,
+  haul = function(s) return Session.Haul(s) end,
+  rate = function(s) return Session.Rate(s, s.stoppedAt or 0) end, -- a stopped Session's running time no longer grows
+}
+
+-- The order of the saved Sessions: what they are sorted by and whether it is
+-- reversed. At first by date, not reversed (the latest on top).
+function Sessions:Sort()
+  local sort = self.db.sort
+  if type(sort) == "table" and SORT_KEYS[sort.by] then return sort.by, sort.reversed == true end
+  return "date", false
+end
+
+-- The saved Sessions in the order of Sort, as a new list: the highest first
+-- (the latest date, the biggest Haul or Rate); of equal ones the one saved
+-- later. Reversed, the whole list turned round.
+function Sessions:Sorted()
+  local by, reversed = self:Sort()
+  local key = SORT_KEYS[by]
+  local rows = {}
+  for i, s in ipairs(self.db.saved) do rows[i] = { s = s, key = key(s), i = i } end
+  table.sort(rows, function(a, b)
+    if a.key ~= b.key then return a.key > b.key end
+    return a.i > b.i
+  end)
+  local list = {}
+  for n, row in ipairs(rows) do list[reversed and #rows - n + 1 or n] = row.s end
+  return list
+end
+
+-- A click on the header `by` ("date", "haul" or "rate"): sorts by it, the
+-- highest first; when already sorted by it, the order is reversed.
+function Sessions:SortBy(by)
+  if not SORT_KEYS[by] then return end
+  local current, reversed = self:Sort()
+  self.db.sort = { by = by, reversed = current == by and not reversed }
+end
+
+-- The Hauls of the saved Sessions added up, in copper (the tab's heading).
+function Sessions:TotalHaul()
+  local total = 0
+  for _, s in ipairs(self.db.saved) do total = total + Session.Haul(s) end
+  return total
+end

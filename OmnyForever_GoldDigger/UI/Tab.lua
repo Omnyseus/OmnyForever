@@ -3,13 +3,15 @@
 --           running time, Haul, item count and the split bar of its Haul,
 --           Pause / Resume and Stop (as in the Session window); without one
 --           the best Rate so far and a Start Session button.
---           Below it the saved Sessions of the account, newest first: per
---           Session a row (zone, character, date, running time, Haul, Rate)
---           that a click opens to the parts of its Haul (money,
---           vendor-valued items, auction-valued items) and its items, the
---           most valuable first;
---           the x of a row deletes the Session (asks first); the mouse wheel
---           scrolls the list
+--           Below it the saved Sessions of the account as a table: a
+--           header (Zone, Date, Time, Haul, Rate / h; a click on Date, Haul
+--           or Rate sorts by it, a second click turns the order round), per
+--           Session a row (zone, date, running time, Haul, Rate with a bar
+--           as wide as its share of the best Rate; the best one tagged
+--           Best; the mouse over it names the character) that a click opens
+--           to the split bar of its Haul and its items, the most valuable
+--           first; the x of a row deletes the Session (asks first); the
+--           mouse wheel scrolls the list
 --   right   the Ledger: the account's total, its change over today, 7 days
 --           and 30 days, and the gold per character, the richest first
 local _, ns = ...
@@ -46,16 +48,46 @@ local CARD_H, STRIPE_W, CARD_IN = 128, 3, 16 -- height; the stripe on the left; 
 local CARD_STATE_Y, CARD_RATE_Y, CARD_VALUES_Y, CARD_BAR_Y, CARD_BAR_H, CARD_HINT_Y = 14, 30, 58, 92, 6, 104
 local CARD_BUTTON_W, START_W = 80, 120
 local CARD_BUTTONS_X = LIST_W - CARD_IN - CARD_BUTTON_W
--- The saved Sessions list: the rest of the left column, below the card, a
--- rule (LIST_TOP - 32) and the heading (LIST_TOP - 22).
-local LIST_TOP = PAD + CARD_H + 42
-local LIST_H = OmnyForever.PAGE_H - LIST_TOP - PAD
-local SESSION_H, PART_H, ITEM_H, GAP = 36, 18, 18, 2
-local INDENT, VALUE_RIGHT = 26, -34 -- where a row's texts start; where its money ends (left of the x)
+-- The saved Sessions: the rest of the left column, below the card, a rule
+-- (LIST_TOP - 32) and the heading (LIST_TOP - 22); the header at LIST_TOP,
+-- the rows below it (ROWS_TOP).
+local LIST_TOP, HEAD_H = PAD + CARD_H + 42, 18
+local ROWS_TOP = LIST_TOP + HEAD_H
+local LIST_H = OmnyForever.PAGE_H - ROWS_TOP - PAD
+local SESSION_H, SPLIT_H, NOTE_H, ITEM_H, GAP = 24, 34, 18, 18, 2
+-- The columns of a Session row and the header (x in px from the row's left;
+-- the list is 500 px wide): the mark 8-18, the zone 22-146 (with the Best
+-- tag 22-54 in front of it, the zone 60-146), the date 150-226 ("09.12.25
+-- 21:14" is about 68 px), the time 232-280, the Haul 286-366 ("1234g 45s
+-- 67c" is about 73 px), the Rate 374-470 with its bar behind it, the x 476-494.
+local COLUMNS = {
+  zone = { x = 22, width = 124 },
+  date = { x = 150, width = 76 },
+  time = { right = 280, width = 48 },
+  haul = { right = 366, width = 80 },
+  rate = { right = 470, width = 96 },
+}
+local MARK_X, ROW_TEXT_Y, BEST_W = 8, -6, 32
+local EVEN_FILL = { 0.078, 0.094, 0.125, 0.97 } -- even rows, a little lighter than C.bg (#141820)
+local OPEN_FILL = { 0.110, 0.137, 0.086, 0.97 } -- the opened row, tinted to the accent (#1C2316)
+local BEST_BORDER = { 0.353, 0.29, 0.071 } -- the Best tag's border, a dark gold (#5A4A12)
+-- The opened Session's rows: where they start (INDENT), where their money
+-- ends (VALUE_INSET from the right, left of the x column); an item row's
+-- name 46-276, count 282-316, price source tag ending at 384, value 390-470.
+local INDENT, VALUE_INSET = 26, 30
+local ITEM_NAME_X, ITEM_NAME_W, ITEM_COUNT_RIGHT, ITEM_TAG_RIGHT = 46, 230, 316, 384
+-- The price source tags: text, width, text colour and border colour.
+local SOURCE_TAGS = {
+  auction = { text = "AH", width = 24, color = Style.COLOR.auction, border = { 0.173, 0.29, 0.353 } },
+  vendor = { text = "Vendor", width = 44, color = Style.COLOR.vendor, border = { 0.267, 0.275, 0.302 } },
+  none = { text = "?", width = 18, color = Style.COLOR.faint, border = Style.COLOR.line },
+}
 local WHEEL_STEP = 2 -- rows one notch of the mouse wheel scrolls
 
 local page, card, savedText
 local listEmptyText, content, confirmPopup
+local headers = {} -- the sortable header labels (buttons) by what they sort by
+local view = {} -- per refresh: the best saved Session and its Rate, this year
 local opened -- the saved Session shown with the parts of its Haul and its items, nil when none
 local offset, maxOffset = 0, 0 -- rows scrolled away at the top; how many can be, so that the last one is fully shown
 local ledgerPanel, totalText, emptyText
@@ -245,27 +277,68 @@ local function listRow(frameType, height)
   return row
 end
 
--- A text of `row` in one line, `width` wide, at the left (from x) or the right (to x) of its top.
+-- A text of `row` in one line, `width` wide: from x at the left, or (`justify`
+-- "RIGHT") ending at x from the row's left; `y` down from its top.
 local function rowText(row, color, justify, x, y, width)
   local text = Style.Text(row, "GameFontHighlightSmall", color)
-  text:SetPoint(justify == "LEFT" and "TOPLEFT" or "TOPRIGHT", x, y)
+  if justify == "LEFT" then text:SetPoint("TOPLEFT", x, y) else text:SetPoint("TOPRIGHT", row, "TOPLEFT", x, y) end
   text:SetWidth(width)
   text:SetJustifyH(justify)
   text:SetWordWrap(false)
   return text
 end
 
--- The row of a saved Session: a click opens or closes it, its x deletes it.
+-- A small box with a 1 px border and a text in it (the Best tag, an item's
+-- price source); box.text, box.border(r, g, b) recolours the border.
+local function tagBox(parent, width, height)
+  local box = CreateFrame("Frame", nil, parent)
+  box:SetSize(width, height)
+  box.border = Style.Border(box, C.line)
+  box.text = Style.Text(box, "GameFontHighlightSmall", C.text)
+  box.text:SetPoint("CENTER", 0, 0)
+  return box
+end
+
+-- What the mouse over a saved Session's row shows: its zone, character,
+-- start, running time, Haul and Rate.
+local function showSessionTooltip(row)
+  local s = row.entry.session
+  local now = ns.Game.Now()
+  ns.Game.ShowTextTooltip(row, zoneOf(s), {
+    type(s.character) == "string" and s.character or "?",
+    "Started " .. (ns.Game.DateText(s.startedAt or s.stoppedAt) or "no date"),
+    "Time " .. ns.Format.Duration(ns.Session.RunningTime(s, now)),
+    "Haul " .. money(ns.Session.Haul(s)),
+    "Rate " .. money(ns.Session.Rate(s, now)) .. " / h",
+  })
+end
+
+-- The row of a saved Session, one line in the columns of the header: +/-,
+-- the Best tag (the best one only), zone, date, running time, Haul, Rate
+-- with its bar, the x. A click opens or closes it, its x deletes it, the
+-- mouse over it shows the tooltip.
 local function newSessionRow()
   local row = listRow("Button", SESSION_H)
-  Style.Fill(row, C.bg)
-  Style.Border(row, C.line)
+  row.fill = Style.Fill(row, C.bg)
   Style.Highlight(row, 0.08)
-  row.mark = rowText(row, C.dim, "LEFT", 9, -5, 12)
-  row.zone = rowText(row, C.text, "LEFT", INDENT, -5, 290)
-  row.detail = rowText(row, C.dim, "LEFT", INDENT, -20, 290)
-  row.haul = rowText(row, C.text, "RIGHT", VALUE_RIGHT, -5, 140)
-  row.rate = rowText(row, C.dim, "RIGHT", VALUE_RIGHT, -20, 140)
+  row.stripe = Style.Rect(row, C.accent)
+  row.stripe:SetPoint("TOPLEFT")
+  row.stripe:SetPoint("BOTTOMLEFT")
+  row.stripe:SetWidth(2)
+  row.rateBar = Style.Rect(row, { C.accent[1], C.accent[2], C.accent[3], 0.15 })
+  row.rateBar:SetPoint("TOPLEFT", COLUMNS.rate.right - COLUMNS.rate.width, -5)
+  row.rateBar:SetHeight(SESSION_H - 10)
+  row.mark = rowText(row, C.dim, "LEFT", MARK_X, ROW_TEXT_Y, 10)
+  row.best = tagBox(row, BEST_W, 14)
+  row.best:SetPoint("LEFT", COLUMNS.zone.x, 0)
+  row.best.text:SetText("Best")
+  row.best.text:SetTextColor(C.money[1], C.money[2], C.money[3])
+  row.best.border(BEST_BORDER[1], BEST_BORDER[2], BEST_BORDER[3])
+  row.zone = rowText(row, C.text, "LEFT", COLUMNS.zone.x, ROW_TEXT_Y, COLUMNS.zone.width)
+  row.date = rowText(row, C.dim, "LEFT", COLUMNS.date.x, ROW_TEXT_Y, COLUMNS.date.width)
+  row.time = rowText(row, C.dim, "RIGHT", COLUMNS.time.right, ROW_TEXT_Y, COLUMNS.time.width)
+  row.haul = rowText(row, C.text, "RIGHT", COLUMNS.haul.right, ROW_TEXT_Y, COLUMNS.haul.width)
+  row.rate = rowText(row, C.text, "RIGHT", COLUMNS.rate.right - 2, ROW_TEXT_Y, COLUMNS.rate.width - 4)
   row:SetScript("OnClick", function(self)
     -- The clicked row stays where it is on the page, whatever opens or
     -- closes above it (only this Session is open afterwards, or none).
@@ -274,45 +347,78 @@ local function newSessionRow()
     offset = self.entry.number - place
     Tab.Refresh()
   end)
+  row:SetScript("OnEnter", showSessionTooltip)
+  row:SetScript("OnLeave", ns.Game.HideTooltip)
   row.delete = Style.Button(row, "x", 18, 18, function() askDelete(row.entry.session) end)
-  row.delete:SetPoint("RIGHT", -8, 0)
+  row.delete:SetPoint("RIGHT", -6, 0)
   return row
 end
 
 local function fillSession(row, entry)
-  local s = entry.session
+  local s, isOpen = entry.session, entry.session == opened
+  local now = ns.Game.Now()
   row.entry = entry
-  row.mark:SetText(s == opened and "-" or "+")
+  -- Even rows slightly lighter; the opened one tinted, with the accent stripe.
+  local fill = isOpen and OPEN_FILL or entry.number % 2 == 0 and EVEN_FILL or C.bg
+  row.fill:SetVertexColor(fill[1], fill[2], fill[3], fill[4] or 1)
+  row.stripe:SetShown(isOpen)
+  row.mark:SetText(isOpen and "-" or "+")
+  -- The best one: the Best tag in front of its zone.
+  local isBest = s == view.best
+  row.best:SetShown(isBest)
+  local zoneX = isBest and COLUMNS.zone.x + BEST_W + 6 or COLUMNS.zone.x
+  row.zone:ClearAllPoints()
+  row.zone:SetPoint("TOPLEFT", zoneX, ROW_TEXT_Y)
+  row.zone:SetWidth(COLUMNS.zone.x + COLUMNS.zone.width - zoneX)
   row.zone:SetText(zoneOf(s))
-  local color = s == opened and C.accent or C.text
+  local color = isOpen and C.accent or C.text
   row.zone:SetTextColor(color[1], color[2], color[3])
-  row.detail:SetText(detailOf(s))
-  row.haul:SetText("Haul " .. money(ns.Session.Haul(s)))
-  row.rate:SetText("Rate " .. money(ns.Session.Rate(s, ns.Game.Now())) .. " / h")
+  row.date:SetText(ns.Format.ShortDate(ns.Game.DateParts(s.startedAt or s.stoppedAt), view.year) or "no date")
+  row.time:SetText(ns.Format.Duration(ns.Session.RunningTime(s, now)))
+  row.haul:SetText(money(ns.Session.Haul(s)))
+  local rate = ns.Session.Rate(s, now)
+  row.rate:SetText(money(rate))
+  -- The Rate's bar: as wide as its share of the best Rate (at least 1 px).
+  local width = view.bestRate and rate > 0 and math.max(1, math.floor(COLUMNS.rate.width * math.min(1, rate / view.bestRate) + 0.5)) or 0
+  row.rateBar:SetShown(width > 0)
+  if width > 0 then row.rateBar:SetWidth(width) end
+  row.rateWidth = width
 end
 
--- One part of the opened Session's Haul: what it is, and its copper.
-local function newPartRow()
-  local row = listRow("Frame", PART_H)
-  row.part = rowText(row, C.dim, "LEFT", INDENT, -3, 250)
-  row.value = rowText(row, C.text, "RIGHT", VALUE_RIGHT, -3, 120)
+-- The parts of the opened Session's Haul: the split bar with its legend.
+local function newSplitRow()
+  local row = listRow("Frame", SPLIT_H)
+  row.haulSplit = ns.SplitBar.New(row, LIST_W - INDENT - VALUE_INSET, 6, true)
+  row.haulSplit:SetPoint("TOPLEFT", INDENT, -6)
   return row
 end
 
-local function fillPart(row, entry)
-  row.part:SetText(entry.part)
-  row.value:SetText(entry.copper and money(entry.copper) or "")
+local function fillSplit(row, entry)
+  row.haulSplit:SetSplit(entry.split)
 end
 
--- One looted item of the opened Session: icon, name, count, price source, Item Value.
+-- A line of text below the opened Session ("No items looted.").
+local function newNoteRow()
+  local row = listRow("Frame", NOTE_H)
+  row.note = rowText(row, C.dim, "LEFT", INDENT, -3, 250)
+  return row
+end
+
+local function fillNote(row, entry)
+  row.note:SetText(entry.text)
+end
+
+-- One looted item of the opened Session: icon, name (in its quality colour,
+-- from the link), count, price source as a tag, Item Value.
 local function newItemRow()
   local row = listRow("Frame", ITEM_H)
   row.icon = Style.Icon(row, 14)
   row.icon:SetPoint("LEFT", INDENT, 0)
-  row.name = rowText(row, C.text, "LEFT", INDENT + 20, -3, 230)
-  row.count = rowText(row, C.text, "RIGHT", -180, -3, 40)
-  row.source = rowText(row, C.dim, "RIGHT", -116, -3, 60)
-  row.value = rowText(row, C.text, "RIGHT", VALUE_RIGHT, -3, 80)
+  row.name = rowText(row, C.text, "LEFT", ITEM_NAME_X, -3, ITEM_NAME_W)
+  row.count = rowText(row, C.dim, "RIGHT", ITEM_COUNT_RIGHT, -3, 34)
+  row.source = tagBox(row, 24, 14)
+  row.source:SetPoint("RIGHT", row, "LEFT", ITEM_TAG_RIGHT, 0)
+  row.value = rowText(row, C.text, "RIGHT", LIST_W - VALUE_INSET, -3, 80)
   row:EnableMouse(true)
   row:SetScript("OnEnter", function(self) ns.Game.ShowItemTooltip(self, self.link) end)
   row:SetScript("OnLeave", ns.Game.HideTooltip)
@@ -325,36 +431,40 @@ local function fillItem(row, entry)
   row.icon.icon:SetTexture(ns.Game.ItemIcon(item.id))
   row.name:SetText(type(item.link) == "string" and item.link or ("item " .. tostring(item.id)))
   row.count:SetText("x" .. item.count)
-  -- An item the client did not know when it was looted has no value yet.
-  row.source:SetText(item.source or "not valued yet")
+  -- An item the client did not know when it was looted has no value yet: "?".
+  local tag = SOURCE_TAGS[item.source] or SOURCE_TAGS.none
+  row.source:SetWidth(tag.width)
+  row.source.text:SetText(tag.text)
+  row.source.text:SetTextColor(tag.color[1], tag.color[2], tag.color[3])
+  row.source.border(tag.border[1], tag.border[2], tag.border[3])
   row.value:SetText(item.value and money(item.value) or "?")
+  local color = item.value and C.text or C.faint
+  row.value:SetTextColor(color[1], color[2], color[3])
 end
 
 -- The kinds of entries of the list: a row's height, how one is made and
 -- filled, and the rows made so far (reused).
 local KINDS = {
   session = { height = SESSION_H, new = newSessionRow, fill = fillSession, rows = {} },
-  part = { height = PART_H, new = newPartRow, fill = fillPart, rows = {} },
+  split = { height = SPLIT_H, new = newSplitRow, fill = fillSplit, rows = {} },
+  note = { height = NOTE_H, new = newNoteRow, fill = fillNote, rows = {} },
   item = { height = ITEM_H, new = newItemRow, fill = fillItem, rows = {} },
 }
 
--- The list as it is shown, top first: per saved Session its entry (`number`:
--- the how-manieth Session, `index`: the how-manieth entry) and, for the
--- opened one, the parts of its Haul and its items. Second result: how many
--- are saved.
+-- The list as it is shown, top first, in the order of the header: per saved
+-- Session its entry (`number`: the how-manieth Session, `index`: the
+-- how-manieth entry) and, for the opened one, the split bar of its Haul and
+-- its items. Second result: how many are saved.
 local function listEntries()
-  local list, saved, found = {}, ns.App.Newest(), false
+  local list, saved, found = {}, ns.App.Sorted(), false
   for number, s in ipairs(saved) do
     list[#list + 1] = { kind = "session", session = s, number = number, index = #list + 1 }
     if s == opened then
       found = true
-      local split = ns.Session.Split(s)
-      list[#list + 1] = { kind = "part", part = "Money", copper = split.money }
-      list[#list + 1] = { kind = "part", part = "Vendor-valued items", copper = split.vendor }
-      list[#list + 1] = { kind = "part", part = "Auction-valued items", copper = split.auction }
+      list[#list + 1] = { kind = "split", split = ns.Session.Split(s) }
       local items = ns.Session.ItemRows(s)
       for _, item in ipairs(items) do list[#list + 1] = { kind = "item", item = item } end
-      if #items == 0 then list[#list + 1] = { kind = "part", part = "No items looted." } end
+      if #items == 0 then list[#list + 1] = { kind = "note", text = "No items looted." } end
     end
   end
   if not found then opened = nil end -- deleted meanwhile
@@ -394,15 +504,61 @@ local function render(list)
   end
 end
 
+-- The header: the sortable columns' labels, the active one accent with "v"
+-- (the highest first) or "^" (turned round) behind it.
+local function refreshHeader()
+  local by, reversed = ns.App.Sort()
+  for key, header in pairs(headers) do
+    local active = key == by
+    header.label:SetText(header.text .. (active and (reversed and " ^" or " v") or ""))
+    local color = active and C.accent or C.faint
+    header.label:SetTextColor(color[1], color[2], color[3])
+  end
+end
+
 local function refreshSaved()
+  refreshHeader()
+  local best, bestRate = ns.App.Best()
+  view.best, view.bestRate, view.year = best, bestRate, ns.Game.Today()
   local list, count = listEntries()
   maxOffset = lastOffset(list)
   offset = math.max(0, math.min(offset, maxOffset))
   render(list)
   listEmptyText:SetShown(count == 0)
-  local text = count == 0 and "" or (count == 1 and "1 saved Session" or (count .. " saved Sessions"))
+  local text = count == 0 and "" or (count .. " \194\183 total " .. money(ns.App.TotalHaul()))
   if maxOffset > 0 then text = text .. "  -  scroll for more" end
   savedText:SetText(text)
+end
+
+-- A label of the header at column `column`: plain text, or (with `by`) a
+-- button that sorts the list by it.
+local function headerLabel(head, text, column, by)
+  local holder = head
+  if by then
+    holder = CreateFrame("Button", nil, head)
+    holder:SetPoint("TOPLEFT", column.x or (column.right - column.width), 0)
+    holder:SetSize(column.width, HEAD_H)
+    Style.Highlight(holder, 0.08)
+    holder:SetScript("OnClick", function()
+      offset = 0 -- the new order from its top
+      ns.App.SortBy(by)
+    end)
+  end
+  local label = Style.Text(holder, "GameFontHighlightSmall", C.faint)
+  label:SetWidth(column.width)
+  label:SetWordWrap(false)
+  if column.x then
+    label:SetPoint("TOPLEFT", head, "TOPLEFT", column.x, -3)
+    label:SetJustifyH("LEFT")
+  else
+    label:SetPoint("TOPRIGHT", head, "TOPLEFT", column.right, -3)
+    label:SetJustifyH("RIGHT")
+  end
+  label:SetText(text)
+  if by then
+    holder.label, holder.text = label, text
+    headers[by] = holder
+  end
 end
 
 local function buildSaved()
@@ -416,9 +572,25 @@ local function buildSaved()
   savedText:SetPoint("TOPRIGHT", page, "TOPLEFT", PAD + LIST_W, -LIST_TOP + 20)
   savedText:SetJustifyH("RIGHT")
 
+  -- The header: the columns' names, a line below them.
+  local head = CreateFrame("Frame", nil, page)
+  head:SetPoint("TOPLEFT", PAD, -LIST_TOP)
+  head:SetSize(LIST_W, HEAD_H)
+  local line = Style.Rect(head, C.line)
+  line:SetPoint("BOTTOMLEFT")
+  line:SetPoint("BOTTOMRIGHT")
+  line:SetHeight(1)
+  headerLabel(head, "ZONE", COLUMNS.zone)
+  headerLabel(head, "DATE", COLUMNS.date, "date")
+  headerLabel(head, "TIME", COLUMNS.time)
+  headerLabel(head, "HAUL", COLUMNS.haul, "haul")
+  headerLabel(head, "RATE / H", COLUMNS.rate, "rate")
+  page.head = head
+  page.headers = headers
+
   -- Clips the row that does not fit any more at the bottom.
   local scroll = CreateFrame("ScrollFrame", nil, page)
-  scroll:SetPoint("TOPLEFT", PAD, -LIST_TOP)
+  scroll:SetPoint("TOPLEFT", PAD, -ROWS_TOP)
   scroll:SetSize(LIST_W, LIST_H)
   scroll:EnableMouseWheel(true)
   scroll:SetScript("OnMouseWheel", onWheel)
@@ -428,7 +600,7 @@ local function buildSaved()
   page.list = scroll
 
   listEmptyText = Style.Text(page, "GameFontHighlightSmall", C.dim)
-  listEmptyText:SetPoint("TOPLEFT", PAD, -LIST_TOP - 4)
+  listEmptyText:SetPoint("TOPLEFT", PAD, -ROWS_TOP - 4)
   listEmptyText:SetWidth(LIST_W)
   listEmptyText:SetJustifyH("LEFT")
   listEmptyText:SetText("No saved Sessions yet. Stop a Session and it is listed here.")
