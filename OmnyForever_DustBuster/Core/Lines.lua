@@ -41,7 +41,8 @@ end
 -- The lines for Verdict r (Core/Verdict.lua) with ctx = { verified, own (n
 -- of the Own Rates in use, nil = the Default Table), age (days of the oldest
 -- price used), ageOver (a price used is older than Auctionator says),
--- by ("you", an Enchanter's name, nil = none known), noPrices (Auctionator
+-- by ("you", an Enchanter's name, nil = none known), need (the skill no
+-- Enchanter has yet), noPrices (Auctionator
 -- is missing) }.
 function Lines.For(r, ctx)
   local out = {}
@@ -62,8 +63,11 @@ function Lines.For(r, ctx)
   end
   if #r.ignored > 0 and not ctx.noPrices then out[#out + 1] = { left = "left out (no price): " .. names(r.ignored), color = "dim" } end
   out[#out + 1] = basis(ctx)
-  if ctx.by ~= "you" and r.disenchant ~= nil then
-    out[#out + 1] = { left = ctx.by and (ctx.by .. " can disenchant it") or "no enchanter known", color = "dim" }
+  -- Who disenchants it, when disenchanting is an option and not the player's own character.
+  if ctx.by ~= "you" and (r.disenchant ~= nil or r.verdict == "unknown") then
+    local who = ctx.by and (ctx.by .. " can disenchant it")
+      or ctx.need and ("no enchanter has skill " .. ctx.need .. " yet") or "no enchanter known"
+    out[#out + 1] = { left = who, color = "dim" }
   end
   return out
 end

@@ -90,7 +90,9 @@ end
 
 -- The world ----------------------------------------------------------------------------
 
-_G.UnitName = function(unit) if unit == "player" then return "Omny", "Bonk" end end
+local playerName, surname = "Omny", "Bonk"
+_G.UnitName = function(unit) if unit == "player" then return playerName, surname end end
+_G.time = function() return 1765000000 end
 _G.ITEM_SOULBOUND = "Soulbound"
 
 -- Items: name, link, quality, level, minLevel, type, subType, stack, equipLoc, texture, vendor, class, subclass, bind.
@@ -241,5 +243,41 @@ _G.Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() error("bo
 local erroring = hover({ id = 9881, lines = {} })
 check(erroring[1] == "DustBuster: ?" and has(erroring, "no price: Vision Dust, Lesser Nether Essence"),
   "an erroring Auctionator: ?, names the unpriced Materials, no error")
+
+-- Enchanters of the account (ticket 02): Auctionator back, the Enchanter logs in, then an alt.
+_G.Auctionator = auctionator
+playerName, surname, skill = "Ench", "Smith", 160
+login()
+check(DustBusterDB.enchanters["Ench Smith"].skill == 160, "the Enchanter's skill is remembered at login")
+playerName, surname, skill = "Omny", "Bonk", nil
+login()
+check(DustBusterDB.enchanters["Omny Bonk"] == nil, "a character without enchanting is no Enchanter")
+local sent = hover({ id = 9881, lines = { { leftText = "Binds when equipped" } } })
+check(has(sent, "Ench Smith can disenchant it"), "an alt's unbound Mantle names the Enchanter")
+check(#hover({ id = 9881, lines = { { leftText = "Soulbound" } } }) == 0, "an alt's soulbound Mantle: still no Verdict")
+ITEMS[5000] = { "Big Green", "|cff1eff00|Hitem:5000::::::::|h[Big Green]|h|r", 2, 58, 50, "Armor", "Plate", 1,
+  "INVTYPE_CHEST", 1, 5000, 4, 4, 2 }
+check(has(hover({ id = 5000, lines = {} }), "no enchanter has skill 200 yet"), "an item above the Enchanter's skill says so")
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Enchanters = Ench Smith 160"), "/dust debug lists the Enchanters")
+
+-- Skills the client cannot read (e.g. not loaded yet) forget nobody.
+local savedSkillInfo = C_SkillInfo
+_G.C_SkillInfo = nil
+playerName, surname = "Ench", "Smith"
+fireEvent("SKILL_LINES_CHANGED")
+check(DustBusterDB.enchanters["Ench Smith"].skill == 160, "skills the client cannot read do not forget a remembered Enchanter")
+_G.C_SkillInfo = savedSkillInfo
+playerName, surname = "Omny", "Bonk"
+skill = 30
+fireEvent("SKILL_LINES_CHANGED")
+check(DustBusterDB.enchanters["Omny Bonk"].skill == 30, "learning enchanting makes the alt an Enchanter at once")
+
+-- The Module Tab: built when shown, lists the Enchanters.
+OmnyForever.OpenHub("DustBuster")
+local shown = {}
+for _, w in ipairs(widgets) do if w.kind == "FontString" and w.text then shown[#shown + 1] = w.text end end
+check(has(shown, "Ench Smith") and has(shown, "160") and has(shown, "Enchanting 30"), "the tab lists the Enchanters and the skill")
 
 io.write("\nsmoke passed\n")

@@ -13,7 +13,8 @@ local BOUND_TYPES = { [1] = true, [4] = true }
 
 -- item = { id, class, quality, level, vendor, bind } (the client's item
 -- info); ctx = { bound (nil = not known: the bind type decides), skill (the
--- character's enchanting skill), price(id) → copper or nil, age(id) → days,
+-- character's enchanting skill), enchanters (the account's other
+-- Enchanters, Core/Enchanters.lua), price(id) → copper or nil, age(id) → days,
 -- false (Auctionator keeps no age: older than 21 days) or nil (not known),
 -- noPrices (Auctionator is missing) }.
 -- Returns { result (Core/Verdict.lua), context (Core/Lines.lua), bucket };
@@ -23,7 +24,8 @@ function Appraise.Of(item, ctx)
   if not bucket then return nil end
   local bound = ctx.bound
   if bound == nil then bound = BOUND_TYPES[item.bind] == true end
-  local who = Who.Can({ skill = ctx.skill, required = Table.RequiredSkill(item.level), bound = bound })
+  local who = Who.Can({ skill = ctx.skill, required = Table.RequiredSkill(item.level), bound = bound,
+    enchanters = ctx.enchanters })
   if not who.show then return nil end
   local yield = Table.Yield(bucket)
   local auction = not bound and ctx.price(item.id) or nil
@@ -43,6 +45,7 @@ function Appraise.Of(item, ctx)
 
   return {
     result = result, bucket = bucket,
-    context = { verified = yield.verified, age = maxAge, ageOver = over or nil, by = who.by, noPrices = ctx.noPrices },
+    context = { verified = yield.verified, age = maxAge, ageOver = over or nil, by = who.by, need = who.need,
+      noPrices = ctx.noPrices },
   }
 end

@@ -1,5 +1,5 @@
--- DustBuster: wiring. DustBusterDB, the character's enchanting skill, the
--- Verdict of an item for the tooltip, /dust.
+-- DustBuster: wiring. DustBusterDB, the character's enchanting skill and the
+-- account's Enchanters, the Verdict of an item for the tooltip, /dust.
 local _, ns = ...
 
 local App = {}
@@ -16,9 +16,24 @@ OmnyForever.RegisterModule({ key = "DustBuster", name = "DustBuster", accent = n
 -- skills change.
 App.skill = nil
 
+-- The store, from login on.
+local db
+
+-- Reads the character's skill and remembers it among the account's
+-- Enchanters. A skill the client could not read changes nothing stored: a
+-- remembered Enchanter is forgotten only when the client says it has no
+-- enchanting.
 local function readSkill()
-  App.skill = Game.EnchantingSkill()
+  local skill, _, answered = Game.EnchantingSkill()
+  App.skill = skill
+  local character = Game.Character()
+  if db and character and answered then ns.Enchanters.Note(db.enchanters, character, skill, Game.Now()) end
   ns.Tab.Refresh()
+end
+
+-- The account's Enchanters, highest skill first (Core/Enchanters.lua).
+function App.Enchanters()
+  return ns.Enchanters.List(db and db.enchanters)
 end
 
 -- What Core/Appraise.lua makes of item `id` (bound: true/false from the
@@ -28,7 +43,8 @@ function App.Appraise(id, bound)
   local item = Game.Item(id)
   if not item then return nil end
   item.id = item.id or id
-  return ns.Appraise.Of(item, { bound = bound, skill = App.skill, price = Auction.Price, age = Auction.Age,
+  local others = ns.Enchanters.Others(db and db.enchanters, Game.Character())
+  return ns.Appraise.Of(item, { bound = bound, skill = App.skill, enchanters = others, price = Auction.Price, age = Auction.Age,
     noPrices = not Auction.Available() })
 end
 
@@ -46,7 +62,9 @@ Game.Register(frame, "SKILL_LINES_CHANGED")
 frame:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_LOGIN" then
     DustBusterDB = type(DustBusterDB) == "table" and DustBusterDB or {}
-    DustBusterDB.version = 1
+    db = DustBusterDB
+    db.version = 1
+    if type(db.enchanters) ~= "table" then db.enchanters = {} end
   end
   readSkill()
 end)
@@ -58,6 +76,9 @@ local function debugDump(link)
   App.Print("debug")
   print("  character = " .. tostring(Game.Character()))
   print("  enchanting skill = " .. tostring(skill) .. " (" .. how .. ")")
+  local list = {}
+  for _, e in ipairs(App.Enchanters()) do list[#list + 1] = e.name .. " " .. e.skill end
+  print("  Enchanters = " .. (#list > 0 and table.concat(list, ", ") or "none"))
   print("  Auctionator.API.v1 = " .. (Auction.Available() and "present" or "MISSING"))
   local price, why = Auction.Price(11137)
   print("  Vision Dust (11137) price = " .. (price and ns.Money.Text(price) or why) .. ", age = " .. tostring(Auction.Age(11137)) .. " days")

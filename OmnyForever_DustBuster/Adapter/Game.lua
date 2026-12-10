@@ -74,16 +74,20 @@ function Game.SlotBound(bag, slot)
   end
 end
 
--- The character's enchanting skill: a number, nil when it has none (or the
--- client does not say); second result: how it was read, for /dust debug.
+-- The character's enchanting skill: a number, nil when it has none or the
+-- client does not say; second result: how it was read, for /dust debug;
+-- third: whether the client answered (false: the skills could not be read,
+-- e.g. not loaded yet, and a nil skill says nothing).
 function Game.EnchantingSkill()
   local byID = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
   if type(byID) == "function" then
     local ok, info = pcall(byID, Game.ENCHANTING_SKILL)
+    -- No table: the character does not have the skill line.
+    if ok and info == nil then return nil, "C_SkillInfo.GetSkillLineInfoByID: no skill line", true end
     if ok and type(info) == "table" then
       local rank = readable(info.rank, "number")
-      if rank and rank > 0 then return rank, "C_SkillInfo.GetSkillLineInfoByID" end
-      return nil, "C_SkillInfo.GetSkillLineInfoByID: no rank"
+      if rank and rank > 0 then return rank, "C_SkillInfo.GetSkillLineInfoByID", true end
+      return nil, "C_SkillInfo.GetSkillLineInfoByID: no rank", true
     end
   end
   -- Older clients: the skill lines by the skill's name.
@@ -92,12 +96,15 @@ function Game.EnchantingSkill()
   if type(spellName) == "function" then okName, name = pcall(spellName, Game.ENCHANTING_SPELL) end
   if okName and readable(name, "string") and type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
     local okCount, count = pcall(GetNumSkillLines)
-    for i = 1, (okCount and type(count) == "number") and count or 0 do
-      local ok, lineName, _, _, rank = pcall(GetSkillLineInfo, i)
-      if ok and lineName == name and readable(rank, "number") then return rank, "GetSkillLineInfo" end
+    if okCount and type(count) == "number" and count > 0 then
+      for i = 1, count do
+        local ok, lineName, _, _, rank = pcall(GetSkillLineInfo, i)
+        if ok and lineName == name and readable(rank, "number") then return rank, "GetSkillLineInfo", true end
+      end
+      return nil, "GetSkillLineInfo: no enchanting", true
     end
   end
-  return nil, "no enchanting"
+  return nil, "skills not readable", false
 end
 
 -- The player's character: first name and surname (WoW Forever has no realms
@@ -109,6 +116,13 @@ function Game.Character()
   name, surname = readable(name, "string"), readable(surname, "string")
   if name and surname and surname ~= "" then return name .. " " .. surname end
   return name
+end
+
+-- Seconds since 1970 (time()); 0 when the client gives none.
+function Game.Now()
+  local ok, now = pcall(time)
+  if ok and readable(now, "number") then return now end
+  return 0
 end
 
 -- Registers `event` on `frame` when this client knows it; returns whether it did.

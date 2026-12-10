@@ -9,9 +9,9 @@ H.test("with enough skill every item gets a Verdict, disenchanted by the player"
   H.eq(W.Can({ skill = 150, required = 125, bound = true }), { show = true, disenchant = true, by = "you" })
 end)
 
-H.test("without enough skill an unbound item still gets one, with no Enchanter known", function()
-  H.eq(W.Can({ skill = 100, required = 125, bound = false }), { show = true, disenchant = true })
-  H.eq(W.Can({ required = 125, bound = false }), { show = true, disenchant = true }, "no enchanting at all")
+H.test("without enough skill an unbound item still gets one", function()
+  H.eq(W.Can({ skill = 100, required = 125, bound = false }), { show = true, disenchant = true, need = 125 }, "too low")
+  H.eq(W.Can({ required = 125, bound = false }), { show = true, disenchant = true }, "no enchanting at all: none known")
 end)
 
 H.test("a bound item no one can disenchant gets nothing", function()
