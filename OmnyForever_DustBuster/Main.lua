@@ -1,0 +1,85 @@
+-- DustBuster: wiring. DustBusterDB, the character's enchanting skill, the
+-- Verdict of an item for the tooltip, /dust.
+local _, ns = ...
+
+local App = {}
+ns.App = App
+
+App.Print = OmnyForever.Printer("DustBuster", "a335ee")
+
+local Game, Auction = ns.Game, ns.Auction
+
+-- A Loaded Module of Omny Forever with its Module Tab.
+OmnyForever.RegisterModule({ key = "DustBuster", name = "DustBuster", accent = ns.Style.COLOR.accent, tab = ns.Tab.Build })
+
+-- The character's enchanting skill (nil = none), read at login and when the
+-- skills change.
+App.skill = nil
+
+local function readSkill()
+  App.skill = Game.EnchantingSkill()
+  ns.Tab.Refresh()
+end
+
+-- What Core/Appraise.lua makes of item `id` (bound: true/false from the
+-- tooltip or the bag slot, nil = not known); nil when it gets no Verdict or
+-- the client does not know the item yet.
+function App.Appraise(id, bound)
+  local item = Game.Item(id)
+  if not item then return nil end
+  item.id = item.id or id
+  return ns.Appraise.Of(item, { bound = bound, skill = App.skill, price = Auction.Price, age = Auction.Age,
+    noPrices = not Auction.Available() })
+end
+
+-- The tooltip lines of item `id` (Core/Lines.lua); nil when it has no Verdict.
+function App.TooltipLines(id, bound)
+  local a = App.Appraise(id, bound)
+  if a then return ns.Lines.For(a.result, a.context) end
+end
+
+-- Events ---------------------------------------------------------------------------------
+
+local frame = CreateFrame("Frame")
+Game.Register(frame, "PLAYER_LOGIN")
+Game.Register(frame, "SKILL_LINES_CHANGED")
+frame:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_LOGIN" then
+    DustBusterDB = type(DustBusterDB) == "table" and DustBusterDB or {}
+    DustBusterDB.version = 1
+  end
+  readSkill()
+end)
+
+-- /dust ---------------------------------------------------------------------------------
+
+local function debugDump(link)
+  local skill, how = Game.EnchantingSkill()
+  App.Print("debug")
+  print("  character = " .. tostring(Game.Character()))
+  print("  enchanting skill = " .. tostring(skill) .. " (" .. how .. ")")
+  print("  Auctionator.API.v1 = " .. (Auction.Available() and "present" or "MISSING"))
+  local price, why = Auction.Price(11137)
+  print("  Vision Dust (11137) price = " .. (price and ns.Money.Text(price) or why) .. ", age = " .. tostring(Auction.Age(11137)) .. " days")
+  if link then
+    local id = tonumber(link:match("item:(%d+)"))
+    if not id then print("  item = no item link"); return end
+    local item, whyItem = Game.Item(id)
+    if not item then print("  item = " .. tostring(whyItem)); return end
+    print(string.format("  item %d: class %s, quality %s, item level %s, vendor %s, bind type %s", id, tostring(item.class),
+      tostring(item.quality), tostring(item.level), tostring(item.vendor), tostring(item.bind)))
+    local lines = App.TooltipLines(id)
+    if not lines then print("  no Verdict (cannot be disenchanted, or bound and no skill)"); return end
+    for _, l in ipairs(lines) do print("  " .. l.left .. (l.right and ("  " .. l.right) or "")) end
+  end
+end
+
+SLASH_DUSTBUSTER1 = "/dust"
+SlashCmdList.DUSTBUSTER = function(msg)
+  msg = msg or ""
+  local cmd = msg:lower():match("^%s*(%S*)")
+  if cmd == "" then OmnyForever.OpenHub("DustBuster")
+  elseif cmd == "debug" then debugDump()
+  elseif msg:find("|Hitem:", 1, true) or msg:find("item:", 1, true) then debugDump(msg)
+  else App.Print("/dust - open the DustBuster tab, /dust debug - what the client gives, /dust <item link> - one item's Verdict") end
+end

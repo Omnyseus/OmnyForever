@@ -1,0 +1,245 @@
+-- Smoke test: loads the Core and DustBuster in TOC order against a stubbed WoW
+-- API (with a fake Auctionator of the real signatures, then without it) and
+-- checks the wiring the pure tests cannot see: the tooltip lines of items in
+-- bags and from links, a character with and without enchanting, /dust,
+-- /dust debug and /dust <item link>, the Module Tab.
+-- Run from the Module folder: luajit tests/smoke.lua
+local chat = {}
+_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = m end }
+_G.print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
+_G.SlashCmdList = {}
+
+local SECRET = setmetatable({}, {
+  __tostring = function() error("attempt to read a secret value") end,
+  __concat = function() error("attempt to concatenate a secret value") end,
+  __eq = function() error("attempt to compare a secret value") end,
+  __index = function() error("attempt to index a secret value") end,
+})
+_G.issecretvalue = function(v) return rawequal(v, SECRET) end
+
+local KNOWN_EVENTS = {}
+for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED",
+  "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+  "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "GET_ITEM_INFO_RECEIVED" }) do
+  KNOWN_EVENTS[e] = true
+end
+
+-- Widgets ---------------------------------------------------------------------------
+
+local widgets = {}
+local Widget = {}
+local function newWidget(kind, parent, name)
+  local w = { kind = kind, parent = parent, name = name, shown = true, scripts = {}, events = {} }
+  widgets[#widgets + 1] = w
+  return setmetatable(w, { __index = function(_, k)
+    if Widget[k] then return Widget[k] end
+    if type(k) == "string" and k:match("^%u") then return function() end end
+  end })
+end
+function Widget:RegisterEvent(event)
+  if not KNOWN_EVENTS[event] then error("Attempt to register unknown event \"" .. event .. "\"") end
+  self.events[event] = true
+end
+function Widget:SetScript(name, fn) self.scripts[name] = fn end
+function Widget:HookScript(name, fn) self.scripts[name] = fn end
+function Widget:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function Widget:Hide() self.shown = false end
+function Widget:IsShown() return self.shown end
+function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
+function Widget:SetText(text) self.text = text end
+function Widget:GetText() return self.text end
+function Widget:CreateTexture() return newWidget("Texture", self) end
+function Widget:CreateFontString() return newWidget("FontString", self) end
+function Widget:GetParent() return self.parent end
+function Widget:GetID() return self.id or 0 end
+function Widget:GetFrameLevel() return 1 end
+_G.UIParent = newWidget("Frame")
+_G.Minimap = newWidget("Frame")
+_G.CreateFrame = function(kind, name, parent)
+  local w = newWidget(kind, parent, name)
+  if name then _G[name] = w end
+  return w
+end
+_G.UISpecialFrames, _G.tinsert = {}, table.insert
+_G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+_G.C_Timer = { After = function() end }
+_G.C_AddOns = {
+  GetNumAddOns = function() return 0 end,
+  GetAddOnInfo = function() end, IsAddOnLoaded = function() end, GetAddOnDependencies = function() end,
+}
+local function fireEvent(event, ...)
+  for _, f in ipairs(widgets) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+  end
+end
+
+-- Tooltips: the post call DustBuster hooks, and a tooltip collecting lines.
+_G.Enum = { TooltipDataType = { Item = 0 } }
+local postCalls = {}
+_G.TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) postCalls[#postCalls + 1] = fn end }
+local function hover(data, owner)
+  local lines = {}
+  local tip = {
+    GetOwner = function() return owner end,
+    AddLine = function(_, text) lines[#lines + 1] = text end,
+    AddDoubleLine = function(_, l, r) lines[#lines + 1] = l .. " | " .. r end,
+  }
+  for _, fn in ipairs(postCalls) do fn(tip, data) end
+  return lines
+end
+
+-- The world ----------------------------------------------------------------------------
+
+_G.UnitName = function(unit) if unit == "player" then return "Omny", "Bonk" end end
+_G.ITEM_SOULBOUND = "Soulbound"
+
+-- Items: name, link, quality, level, minLevel, type, subType, stack, equipLoc, texture, vendor, class, subclass, bind.
+local ITEMS = {
+  [9881] = { "Sorcerer Mantle", "|cff1eff00|Hitem:9881::::::::|h[Sorcerer Mantle]|h|r", 2, 41, 36, "Armor", "Cloth", 1,
+    "INVTYPE_SHOULDER", 1, 3464, 4, 1, 2 },
+  [12927] = { "Truestrike Shoulders", "|cff0070dd|Hitem:12927::::::::|h[Truestrike Shoulders]|h|r", 3, 61, 56, "Armor",
+    "Leather", 1, "INVTYPE_SHOULDER", 1, 9000, 4, 2, 1 },
+  [2589] = { "Linen Cloth", "|cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r", 1, 5, 0, "Trade Goods", "Cloth", 20, "", 1,
+    13, 7, 5, 0 },
+  [777] = { "Secret Thing", SECRET, SECRET, SECRET, 1, "", "", 1, "", 1, SECRET, SECRET, 1, SECRET },
+}
+_G.C_Item = {
+  GetItemInfo = function(item)
+    local id = type(item) == "number" and item or tonumber(tostring(item):match("item:(%d+)"))
+    local i = ITEMS[id]
+    if i then return unpack(i, 1, 14) end
+  end,
+}
+
+local skill = nil
+_G.C_SkillInfo = { GetSkillLineInfoByID = function(id)
+  if id == 333 and skill then return { name = "Enchanting", rank = skill, maxRank = 225, skillID = 333 } end
+end }
+
+-- Auctionator, with its real signatures (callerID first, errors on wrong types).
+local PRICES = { [11137] = 1500, [11174] = 2500, [11177] = 1500, [14344] = 30000, [20725] = 200000 }
+local AGES = { [11137] = 1, [11174] = 3, [11177] = 0, [14344] = 2, [20725] = 9 }
+local callers = {}
+local auctionator = { API = { v1 = {
+  GetAuctionPriceByItemID = function(caller, id)
+    assert(type(caller) == "string" and type(id) == "number", "usage")
+    callers[caller] = true
+    return PRICES[id]
+  end,
+  GetAuctionAgeByItemID = function(caller, id)
+    assert(type(caller) == "string" and type(id) == "number", "usage")
+    return AGES[id]
+  end,
+  RegisterForDBUpdate = function(caller, fn) assert(type(fn) == "function") end,
+} } }
+
+-- Load ---------------------------------------------------------------------------------
+
+local function loadAddOn(dir, addonName)
+  local ns = {}
+  for line in io.lines(dir .. addonName .. ".toc") do
+    if line:match("%.lua%s*$") then
+      assert(loadfile(dir .. (line:gsub("\\", "/"):gsub("%s+$", ""))))(addonName, ns)
+    end
+  end
+  return ns
+end
+local function login()
+  widgets, postCalls = {}, {}
+  _G.OmnyForever = nil
+  loadAddOn("../OmnyForever/", "OmnyForever")
+  loadAddOn("", "OmnyForever_DustBuster")
+  fireEvent("PLAYER_LOGIN")
+  fireEvent("PLAYER_ENTERING_WORLD", true, false)
+end
+
+local function check(cond, msg) if not cond then error(msg, 2) end; io.write("  ok   ", msg, "\n") end
+local function has(lines, text)
+  for _, l in ipairs(lines) do if l:find(text, 1, true) then return true end end
+end
+local function chatHas(text) return has(chat, text) end
+
+print = _G.print
+io.write("Smoke\n")
+
+-- An Enchanter with 150 skill, Auctionator installed.
+_G.Auctionator = auctionator
+skill = 150
+login()
+check(DustBusterDB and DustBusterDB.version == 1, "DustBusterDB is created at login")
+check(#postCalls == 1, "one item tooltip post call is hooked")
+
+local mantle = hover({ id = 9881, guid = nil, lines = { { leftText = "Sorcerer Mantle" }, { leftText = "Soulbound" } } })
+check(mantle[1] == "DustBuster: Disenchant | +10s 60c", "Sorcerer Mantle: Disenchant by 10s 60c (" .. tostring(mantle[1]) .. ")")
+check(has(mantle, "Disenchant | 45s 24c") and has(mantle, "Vendor | 34s 64c"), "its Disenchant Value and vendor price")
+check(not has(mantle, "Auction |"), "soulbound: no Auction Value")
+check(has(mantle, "default table, verified · prices up to 3 days old"), "basis and price age")
+check(callers.DustBuster, "Auctionator is asked as DustBuster")
+
+local blue = hover({ id = 12927, lines = {} })
+check(#blue == 0, "a blue item above the character's skill that is bound when picked up: no Verdict")
+-- A bag item button: its ID the slot, its parent's ID the bag; the slot says whether it is bound.
+local slots = { ["0:3"] = { isBound = false }, ["0:4"] = { isBound = true } }
+_G.C_Container = { GetContainerItemInfo = function(bag, slot) return slots[bag .. ":" .. slot] end }
+local bagFrame = newWidget("Frame"); bagFrame.id = 0
+local button3 = newWidget("Button", bagFrame); button3.id = 3
+local button4 = newWidget("Button", bagFrame); button4.id = 4
+skill = 100
+fireEvent("SKILL_LINES_CHANGED")
+check(hover({ id = 9881, lines = { { leftText = "Soulbound" } } }, button3)[1] ~= nil,
+  "a bag slot's isBound wins over the tooltip's lines (unbound slot: a Verdict)")
+check(#hover({ id = 9881, lines = {} }, button4) == 0, "a bound bag slot on a character without the skill: no Verdict")
+skill = 150
+fireEvent("SKILL_LINES_CHANGED")
+
+check(#hover({ id = 2589 }) == 0, "Linen Cloth: no Verdict")
+check(#hover({ id = 777 }) == 0, "an item with secret info: no Verdict, no error")
+check(#hover({ id = SECRET }) == 0, "a secret item ID: no Verdict, no error")
+check(#hover({ id = 4242 }) == 0, "an item the client does not know yet: no Verdict")
+
+-- A character without enchanting.
+skill = nil
+fireEvent("SKILL_LINES_CHANGED")
+check(#hover({ id = 9881, lines = { { leftText = "Soulbound" } } }) == 0, "no enchanting: a soulbound Mantle gets no Verdict")
+local boe = hover({ id = 9881, lines = { { leftText = "Binds when equipped" } } })
+check(boe[1] and boe[1]:find("DustBuster: ", 1, true) and has(boe, "no enchanter known"),
+  "no enchanting: an unbound Mantle gets a Verdict, no enchanter known")
+local link = hover({ id = 9881 })
+check(link[1] ~= nil, "no enchanting: a Mantle link (bind type when equipped) gets a Verdict")
+
+-- /dust
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("enchanting skill = nil (C_SkillInfo.GetSkillLineInfoByID: no rank)") or chatHas("enchanting skill = nil"),
+  "/dust debug: the skill")
+check(chatHas("Auctionator.API.v1 = present"), "/dust debug: Auctionator present")
+check(chatHas("character = Omny Bonk"), "/dust debug: the character with surname")
+chat = {}
+skill = 150
+fireEvent("SKILL_LINES_CHANGED")
+SlashCmdList.DUSTBUSTER(ITEMS[9881][2])
+check(chatHas("item 9881: class 4, quality 2, item level 41") and chatHas("DustBuster: Disenchant  +10s 60c"),
+  "/dust <item link>: the item and its Verdict")
+chat = {}
+SlashCmdList.DUSTBUSTER("nonsense")
+check(chatHas("/dust debug"), "/dust with an unknown word prints the help")
+SlashCmdList.DUSTBUSTER("")
+check(true, "/dust opens the Hub without error")
+
+-- Without Auctionator.
+_G.Auctionator = nil
+login()
+local unknown = hover({ id = 9881, lines = { { leftText = "Soulbound" } } })
+check(unknown[1] == "DustBuster: ?", "without Auctionator: ? (" .. tostring(unknown[1]) .. ")")
+check(has(unknown, "no prices (Auctionator missing)"), "without Auctionator: says Auctionator is missing")
+chat = {}
+SlashCmdList.DUSTBUSTER("debug")
+check(chatHas("Auctionator.API.v1 = MISSING"), "/dust debug: Auctionator missing")
+
+-- An Auctionator that errors.
+_G.Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() error("boom") end } } }
+local erroring = hover({ id = 9881, lines = {} })
+check(erroring[1] == "DustBuster: ?" and has(erroring, "no price: Vision Dust, Lesser Nether Essence"),
+  "an erroring Auctionator: ?, names the unpriced Materials, no error")
+
+io.write("\nsmoke passed\n")

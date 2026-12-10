@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Omny Forever |cffa335ee[DustBuster]|r
+## Notes: Disenchant, vendor or auction house? Marks each disenchantable item with what earns the most.
+## Author: Omny
+## Version: 0.1.0
+## Group: OmnyForever
+## Category: Omny Forever
+## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
+## Dependencies: OmnyForever
+## OptionalDeps: Auctionator
+## SavedVariables: DustBusterDB
+
+Core\Table.lua
+Core\Money.lua
+Core\Verdict.lua
+Core\Who.lua
+Core\Lines.lua
+Core\Appraise.lua
+Adapter\Game.lua
+Adapter\Auctionator.lua
+UI\Style.lua
+UI\Tooltip.lua
+UI\Tab.lua
+Main.lua

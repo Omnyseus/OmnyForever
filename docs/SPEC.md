@@ -18,6 +18,7 @@ OmnyForever/                    repo root (GLOSSARY.md, GLOSSARY-MAP.md, docs/, 
   OmnyForever_NeedyGreedy/      Module (own GLOSSARY.md, docs/, tests/), added 2026-12-05
   OmnyForever_LockedOut/        Module (own GLOSSARY.md, tests/), added 2026-12-09
   OmnyForever_GoldDigger/       Module (own GLOSSARY.md, docs/, tests/), added 2026-12-09
+  OmnyForever_DustBuster/       Module (own GLOSSARY.md, tests/), added 2026-12-10
 ```
 
 `install.ps1` (root) copies the Core and every Module folder (without tests, docs, .git) into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\` and **deletes the old `BetaCarrot` and `UwUnravelator` folders** there (printing that it did), so nothing runs twice. One command (`test.ps1`) runs the TOC check and the tests of the Core and all Modules (LuaJIT from the PATH, or `-LuaJIT <path>`).
@@ -34,6 +35,7 @@ All of them: `## Interface: 16001`, `## Group: OmnyForever`, `## Category: Omny 
 | `OmnyForever_NeedyGreedy` | `Omny Forever [NeedyGreedy]` (gold `#FFD24A`) | `OmnyForever` | `NeedyGreedyDB` (per account: History, Board position, close delay) |
 | `OmnyForever_Arcade` | `Omny Forever [Arcade] (experimental)` (violet `#B98CF5`, the suffix grey `#808080`) | `OmnyForever` | `OmnyArcadeDB` (per account: settings, Stats, window positions) |
 | `OmnyForever_GoldDigger` | `Omny Forever [GoldDigger]` (lime `#B8E04A`) | `OmnyForever` (optional: `Auctionator`) | `GoldDiggerDB` (per account: the current Session per character, the saved Sessions, the Session window's position, the Ledger) |
+| `OmnyForever_DustBuster` | `Omny Forever [DustBuster]` (violet `#A335EE`) | `OmnyForever` (optional: `Auctionator`) | `DustBusterDB` (per account: the Enchanters, the Disenchants, the settings) |
 | `OmnyForever_LockedOut` | `Omny Forever [LockedOut]` (coral red `#F25F5C`) | `OmnyForever` | `LockedOutDB` (per account: the Entries of every character) |
 | `OmnyForever_LootBoss` | `Omny Forever [LootBoss]` (mint `#5FD38D`) | `OmnyForever` | `LootBossDB` (per account: the Boss Book, Paid Today per character, the Reminder and Collect data switches, the Alert's position, the Log, last Quest Flags per character) |
 
@@ -109,3 +111,9 @@ One button (BetaCarrot's own one is gone since Slice 3). The logo as icon. Click
 - Counts each new instance a character enters as an **Entry** against the game's hourly **Limit** (5 new instances within 60 minutes; dungeons and raids, not battlegrounds), per character, kept per account in `LockedOutDB` across reloads and restarts. The game has no API for the count: the Module tells a new instance from the same one by the instance ID in creature GUIDs, and until one is seen by the instance map, the game's reset message and the time since leaving.
 - Coral red accent `#F25F5C`; `/lo` opens the Hub on its tab, `/lo debug` prints the count, the Entries and what the client gives. The Module Tab lists the character's Entries with a countdown until each frees its slot, a Remove button per Entry and Add Entry for one the Module missed, and below them the account's other characters that have an Entry ("n/5, next free in …"; a character not listed has all 5 Free Slots). The Minimap Button tooltip has a LockedOut section ("Instances n/5" and, with an Entry, "next free in mm:ss", read when the tooltip opens). A chat line warns when a new Entry brings the count to 4/5 (one Free Slot left) and to 5/5 (the Limit is reached, and when the next Free Slot comes); not on a reload, not on walking back into the same instance, not for an Entry added by hand; a warned Entry that its instance ID takes back is corrected by a chat line.
 - Details: [spec](../.scratch/lockedout/spec.md); terms: [LockedOut GLOSSARY](../OmnyForever_LockedOut/GLOSSARY.md).
+
+### DustBuster (new, grilled 2026-12-10)
+
+- For every **Disenchantable Item** (green, blue, epic armor and weapons) the **Verdict**: Disenchant, Vendor or Auction (Unknown without the prices that matter), from the **Default Table** (the Classic table by item level, which WoW Forever matches where checked) and Auctionator's prices minus the 5 % cut. Shown in the item tooltip and as a **Badge** in the bags (EllesmereUIBags through its overlay API). A character who cannot disenchant an item sees Verdicts only on items that are not bound; the account's **Enchanters** are remembered. Every **Disenchant** is logged with its **Gain** (Session / today / total), and **Own Rates** per **Bucket** replace the Default Table after the Sample Size.
+- Violet accent `#A335EE`; `/dust` opens the Hub on its tab, `/dust debug`, `/dust <item link>`; a Minimap Button tooltip line with today's Gain.
+- Details: [spec](../.scratch/dustbuster/spec.md); terms: [DustBuster GLOSSARY](../OmnyForever_DustBuster/GLOSSARY.md).
