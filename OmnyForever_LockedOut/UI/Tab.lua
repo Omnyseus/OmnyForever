@@ -46,7 +46,7 @@ local function createTop()
   status:SetPoint("TOPLEFT", PAD + 4, -PAD)
   local hint = Style.Text(page, "GameFontDisableSmall", C.dim)
   hint:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -4)
-  hint:SetText("The new dungeons and raids this character entered in the last " .. MINUTES
+  hint:SetText("The new dungeons and raids this character was in during the last " .. MINUTES
     .. " minutes. The game allows " .. LIMIT .. ".")
   local add = Style.Button(page, "Add Entry", 84, 20, function() ns.App.AddEntry() end)
   add:SetPoint("TOPRIGHT", -PAD, -PAD + 2)
@@ -115,7 +115,7 @@ local function showEntries(view)
       local color = entry.manual and C.dim or C.text
       row.name:SetTextColor(color[1], color[2], color[3])
       row.entered:SetText("entered " .. ns.Game.Clock(entry.entered))
-      row.free:SetText("free in " .. ns.Entries.Duration(entry.freesAt - view.now))
+      row.free:SetText(ns.Entries.FreeText(entry, view.now))
     end
   end
   emptyText:SetText(view and EMPTY or UNREADABLE)

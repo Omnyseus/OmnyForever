@@ -37,3 +37,10 @@ function Status.Correction(before, after)
   if not before or not after or after >= before or before < Entries.LIMIT - 1 then return nil end
   return string.format("Instances %d/%d: this instance was counted already, it is not a new Entry.", after, Entries.LIMIT)
 end
+
+-- The chat line when the game refused a new instance while the count was
+-- `count`, below the Limit: the game counts more than the Module.
+function Status.Refusal(count)
+  return string.format("The game refused a new instance at %d/%d: it counts more than LockedOut. /lo debug keeps the times.",
+    count, Entries.LIMIT)
+end

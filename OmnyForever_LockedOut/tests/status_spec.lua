@@ -67,3 +67,9 @@ H.test("an Entry taken back that was not warned of needs no correction", functio
   H.eq(Status.Correction(4, 5), nil)
   H.eq(Status.Correction(nil, 4), nil)
 end)
+
+-- Refusal(count): the game refused a new instance while the Module counted `count`.
+
+H.test("a refusal under the Limit says the game counts more", function()
+  H.eq(Status.Refusal(4), "The game refused a new instance at 4/5: it counts more than LockedOut. /lo debug keeps the times.")
+end)

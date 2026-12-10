@@ -58,3 +58,14 @@
 - **Creature GUIDs are secret inside the instance** (target and nameplate1: `secret`). The instance ID cannot be read; the fallback rule (same map, no reset seen, left less than 30 minutes ago) is the rule in practice. "waiting for an instance ID" stays true.
 - `GetInstanceInfo` is readable (map 3039, type party), the character is read with its surname, the Entry was counted at entering. The client's wording: reset = "%s has been reset.", refusal = "You have entered too many instances recently.".
 - Still open: the reset message as seen, the count at the refusal, the hour from entering or leaving, per character or account, another player's instance.
+
+### 2026-12-10: the hour runs from leaving (LockedOut 0.4.0)
+
+**In game:** five Krol'dok runs back to back (left, reset, in again within ~11 s), entered 05:18:54 / 05:31:52 / 05:44:25 / 05:56:11 / 06:08:18, left 05:31:41 / 05:44:14 / 05:56:01 / 06:08:07 / 06:18:28. The game refused at 06:20 while the Module counted 4/5: the first run had freed its slot at 06:18:54 (entered + 60). A council (Fable, Opus, Sonnet, Haiku) agreed: no Entry was missed (the fifth was let in at 4), the Limit of 5 holds, "from entering" is refuted; "from leaving" fits (first run frees 06:31:41). "From the reset" cannot be told apart in this data (reset 5–10 s after leaving each time); an hour longer than 60 minutes from entering is not ruled out by one data point.
+
+**Built:**
+- `Entries.FreesAt(entry, now)`: `(left or now) + 60 min`; an Entry added by hand from its time entered. The instance the character stands in never frees its slot; tab and `/lo debug` say "free 60:00 after leaving".
+- `Store:Leave` without a stay this session takes Entries never left (a crash inside) as left now.
+- `Store:Refused` / `Store:Refusals`: the game's refusals in `LockedOutDB` (newest 10) with the count and `admitted` (when the next new Entry was made). The first refusal below the Limit since the last admission is said in chat (`Status.Refusal`); `/lo debug` lists them.
+
+**To look at in game:** after the next refusal, does `/lo debug` show "at 5/5", and does "a new instance entered next" come ~60 minutes after the oldest run was left? To tell leaving from the reset: stay inside 25+ minutes, leave, reset only 10 minutes later, then run until refused; the first admission is at left + 60 (leaving), reset + 60 (reset) or entered + 60 (neither).

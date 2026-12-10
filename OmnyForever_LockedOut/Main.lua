@@ -113,7 +113,8 @@ local function identify(unit)
 end
 
 -- A message of the game: a reset makes the next instance new, a refusal is
--- kept with the count at that moment.
+-- kept with the count at that moment (in LockedOutDB, to check the counting
+-- rule against; the first one under the Limit is said in chat).
 local function message(event, ...)
   local text = Game.MessageText(...)
   local kind = ns.Messages.Kind(text, Game.Formats())
@@ -125,6 +126,7 @@ local function message(event, ...)
     if store then store:Reset(character) end
   elseif kind == "refusal" then
     lastRefusal = seen
+    if store and store:Refused(character, now) then App.Print(ns.Status.Refusal(seen.count)) end
   else
     remember(otherMessages, seen)
   end
@@ -177,9 +179,9 @@ local function debugDump()
     print("  reset seen since the last instance = " .. tostring(store:ResetSeen(character))
       .. ", waiting for an instance ID = " .. tostring(store:NeedsID(character)))
     for i, e in ipairs(store:List(character, now)) do
-      print(string.format("    %d. %s (map %s, instance ID %s): entered %s, last left %s, frees in %s", i, tostring(e.name),
+      print(string.format("    %d. %s (map %s, instance ID %s): entered %s, last left %s, %s", i, tostring(e.name),
         tostring(e.mapID), e.instanceID or "unknown", Game.Clock(e.entered), e.left and Game.Clock(e.left) or "-",
-        Entries.Duration(e.freesAt - now)))
+        Entries.FreeText(e, now)))
     end
   end
   print("  GetInstanceInfo = " .. Game.InstanceText())
@@ -199,6 +201,12 @@ local function debugDump()
   print("  client wording: reset = " .. tostring(formats.reset) .. ", refusal = " .. tostring(formats.refusal))
   print("  last reset message = " .. seenText(lastReset))
   print("  last refusal message = " .. seenText(lastRefusal))
+  if store then
+    for _, r in ipairs(store:Refusals(character)) do
+      print(string.format("  refused %s at %d/%d, %s", Game.Clock(r.at), r.count, Entries.LIMIT,
+        r.admitted and ("a new instance entered next " .. Game.Clock(r.admitted)) or "no new instance entered since"))
+    end
+  end
   for _, seen in ipairs(otherMessages) do print("  other message = " .. seenText(seen)) end
 end
 

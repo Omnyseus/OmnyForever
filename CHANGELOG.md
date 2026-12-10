@@ -4,6 +4,7 @@
 
 - **GoldDigger 0.10.0**: the Session window's loot ticker shows your last loot burst (everything looted within a few seconds, such as a whole pull) merged per item and sorted by value, the 3 most valuable on top and "+N more" for the rest, so a good drop no longer scrolls away behind the trash.
 - **DustBuster 0.5.1** (new, `/dust`): disenchant, vendor or auction house? Every green, blue and epic armor and weapon gets a Verdict in its tooltip and a Badge on its icon in the bags ("DE", "V", "AH", "?"), priced from Auctionator's last scan minus the 5 % cut. A character who cannot disenchant an item sees Verdicts only on items that are not bound, naming the Enchanter of the account who can. Every Disenchant is logged with its Gain over the vendor price (Session, today, total), and your own measured rates replace the default table per item level band once you have enough Disenchants.
+- **LockedOut 0.4.0**: an Entry frees its slot 60 minutes after you last **left** it, not after you entered it (the game refused a sixth run although the first had been entered 61 minutes before). The instance you stand in shows "free 60:00 after leaving". An instance a crashed session ended in counts as left when you are next seen outside. The game's refusals are kept with the count at that moment and when it let you in again (`/lo debug`); a refusal below 5/5 is said in chat once.
 
 ## v0.9.0-beta2
 

@@ -268,7 +268,7 @@ check(chatHas("GUID mouseover = Creature-0-4170-329-99999-10440-00006B2F5B -> ma
   "/lo debug prints a readable creature GUID with the instance ID in it")
 check(chatHas("GUIDs read during this stay = nameplate7 Creature-0-4170-329-14253-10440-00006B2F5A"),
   "/lo debug lists the GUID the Module read")
-check(chatHas("1. Stratholme (map 329, instance ID 4170-14253): entered 21:01, last left -, frees in 60:00"),
+check(chatHas("1. Stratholme (map 329, instance ID 4170-14253): entered 21:01, last left -, free 60:00 after leaving"),
   "/lo debug lists the Entry")
 check(chatHas("Instances 1/5, next free in 60:00"), "/lo debug: Instances 1/5 and when the slot frees")
 
@@ -307,10 +307,10 @@ check(#entries() == 2, "same map, no reset seen: taken for the same Entry at fir
 guids.mouseover = "Creature-0-4170-329-14388-10440-00006B2F5E"
 fireEvent("UPDATE_MOUSEOVER_UNIT")
 check(#entries() == 3 and entries()[3].entered == clock, "another instance ID makes it a new Entry from the moment of entering")
-check(minimapTooltip():find("| LockedOut | Instances 3/5 | next free in 31:00 |", 1, true),
-  "the tooltip at 3 Entries: the count and the time until the next Free Slot")
+check(minimapTooltip():find("| LockedOut | Instances 3/5 | next free in 53:00 |", 1, true),
+  "the tooltip at 3 Entries: the count and the time until the next Free Slot (60 minutes after the first was left)")
 clock = clock + 30
-check(minimapTooltip():find("| Instances 3/5 | next free in 30:30 |", 1, true), "the countdown is current whenever the tooltip opens")
+check(minimapTooltip():find("| Instances 3/5 | next free in 52:30 |", 1, true), "the countdown is current whenever the tooltip opens")
 clock = clock - 30
 check(saidTimes(ONE_LEFT) == 0 and saidTimes(LIMIT_REACHED) == 0, "up to 3 Entries nothing is warned of")
 
@@ -344,9 +344,9 @@ login(true)
 
 zone(BRD, 60)
 check(#entries() == 5, "the fifth Entry")
-check(saidTimes("Instances 5/5: the Limit is reached. Next Free Slot in 14:00.") == 1 and saidTimes(ONE_LEFT) == 1,
+check(saidTimes("Instances 5/5: the Limit is reached. Next Free Slot in 36:00.") == 1 and saidTimes(ONE_LEFT) == 1,
   "the fifth Entry is warned of: the Limit is reached, and when the next Free Slot comes (the alt's Entry warned of nothing)")
-check(minimapTooltip():find("| LockedOut | Instances 5/5 | next free in 14:00 |", 1, true), "the tooltip at 5 Entries")
+check(minimapTooltip():find("| LockedOut | Instances 5/5 | next free in 36:00 |", 1, true), "the tooltip at 5 Entries")
 zone(WORLD, 60)
 fireEvent("UI_ERROR_MESSAGE", 123, "You have entered too many instances recently.")
 fireEvent("UI_ERROR_MESSAGE", 124, "Cannot reset Stratholme.  There are players still inside the instance.")
@@ -358,6 +358,9 @@ check(chatHas("last refusal message = 'You have entered too many instances recen
   and chatHas(", count 5)"), "/lo debug shows the refusal with its event and the count at that moment")
 check(chatHas("other message = 'Cannot reset Stratholme.") and not chatHas("come online"),
   "/lo debug keeps other messages about instances, and only those")
+check(chatHas("refused 21:") and chatHas("at 5/5, no new instance entered since"),
+  "/lo debug lists the refusal kept in LockedOutDB")
+check(saidTimes("counts more than LockedOut") == 0, "a refusal at 5/5 is not said in chat: the count agrees")
 zone(BRD, 60)
 zone(WORLD, 60)
 check(#entries() == 5 and saidTimes(LIMIT_REACHED) == 1 and saidTimes(ONE_LEFT) == 1,
@@ -365,7 +368,7 @@ check(#entries() == 5 and saidTimes(LIMIT_REACHED) == 1 and saidTimes(ONE_LEFT) 
 
 -- Time passes, a client restart --------------------------------------------------------------
 
-clock = enteredAt + 3600
+clock = enteredAt + 1320 + 3600 -- the first Entry was last left at enteredAt + 1320
 LockedOutDB = loadstring("return " .. (function(v)
   local function ser(x)
     if type(x) ~= "table" then return type(x) == "string" and string.format("%q", x) or tostring(x) end
@@ -377,13 +380,19 @@ LockedOutDB = loadstring("return " .. (function(v)
 end)(LockedOutDB))()
 login(true)
 debug()
-check(chatHas("Instances 4/5"), "60 minutes after entering the first Entry frees its slot (also across a client restart)")
+check(chatHas("Instances 4/5"), "60 minutes after leaving the first Entry frees its slot (also across a client restart)")
+fireEvent("CHAT_MSG_SYSTEM", "You have entered too many instances recently.")
+fireEvent("CHAT_MSG_SYSTEM", "You have entered too many instances recently.")
+check(saidTimes("The game refused a new instance at 4/5: it counts more than LockedOut. /lo debug keeps the times.") == 1,
+  "a refusal under the Limit is said in chat, once until the game lets a new instance in")
 clock = T0 + 86400
 debug()
 check(chatHas("Instances 0/5") and not chatHas("next free"), "a day later every slot is free")
 zone(BRD, 60)
 check(#entries() == 2 and entries()[2].entered == clock,
   "the old Entries are dropped from LockedOutDB, but for the newest of them")
+debug()
+check(chatHas("at 4/5, a new instance entered next "), "/lo debug says when the game let a new instance in after a refusal")
 
 -- /lo --------------------------------------------------------------------------------------
 
@@ -429,19 +438,19 @@ login(true)
 SlashCmdList.LOCKEDOUT("")
 check(visibleText("Instances 0/5") and visibleStart("No Entries: this character has all 5 Free Slots.") and #buttons("Remove") == 0,
   "the tab without Entries: 0/5 and what the Module counts")
-check(visibleText("Twink Bonk") and visibleText("1/5") and visibleText("next free in 59:00"),
+check(visibleText("Twink Bonk") and visibleText("1/5") and visibleText("next free in 60:00"),
   "the tab lists the other character with its count and next Free Slot")
 
 zone(STRAT, 60)
 check(visibleText("Instances 1/5, next free in 60:00") and visibleText("Stratholme") and visibleText("entered 21:03")
-  and visibleText("free in 60:00") and not visibleStart("No Entries") and #buttons("Remove") == 1,
-  "entering an instance with the tab open: the Entry shows up with the time entered and its countdown")
+  and visibleText("free 60:00 after leaving") and not visibleStart("No Entries") and #buttons("Remove") == 1,
+  "entering an instance with the tab open: the Entry shows up with the time entered, free 60 minutes after leaving")
 wait(75)
-check(visibleText("free in 58:45") and visibleText("Instances 1/5, next free in 58:45") and visibleText("next free in 56:45"),
-  "the countdowns run while the tab is open")
+check(visibleText("free 60:00 after leaving") and visibleText("Instances 1/5, next free in 60:00")
+  and visibleText("next free in 57:45"), "the countdowns run while the tab is open, the instance the character is in has none yet")
 
 click(buttons("Add Entry")[1])
-check(visibleText("Instances 2/5, next free in 58:45") and visibleText("Added by hand") and visibleText("free in 60:00")
+check(visibleText("Instances 2/5, next free in 60:00") and visibleText("Added by hand") and visibleText("free in 60:00")
   and #entries() == 2 and entries()[2].manual == true, "Add Entry adds an Entry entered now, kept in LockedOutDB")
 debug()
 check(chatHas("Instances 2/5"), "... and /lo debug counts it")
@@ -462,10 +471,10 @@ check(visibleStart("Instances 5/5") and #buttons("Remove") == 5 and chatHas("No 
 check(saidTimes(LIMIT_REACHED) == 1 and saidTimes(ONE_LEFT) == 1,
   "Entries added by hand are not warned of: the tab shows the count")
 
-wait(55 * 60)
+wait(56 * 60)
 check(#buttons("Remove") == 5 and not visibleText("Twink Bonk") and visibleStart("None of your other characters has an Entry"),
   "the other character goes from the open tab when its Entry frees its slot")
-wait(180)
+wait(120)
 check(visibleText("Instances 4/5, next free in 2:00") and #buttons("Remove") == 4,
   "an Entry that frees its slot disappears from the open tab")
 wait(120)

@@ -18,7 +18,7 @@ A new Omny Forever Module, **LockedOut**. It counts each new instance a characte
 2. As a player, I want walking out of an instance and back into the same one (death, selling) not counted again, so that the count matches the game's.
 3. As a player, I want entering after a reset counted as a new Entry, even when it is the same dungeon.
 4. As a player, I want battlegrounds not counted.
-5. As a player, I want an Entry to free its slot 60 minutes later, so that the count goes down by itself.
+5. As a player, I want an Entry to free its slot 60 minutes after I last left it, so that the count goes down by itself (settled in game 2026-12-10, see ticket 01).
 6. As a player, I want the count kept per character, so that my alt's runs do not count for my main.
 7. As a player, I want Entries kept across reloads, logouts and client restarts, so that a disconnect does not reset the count.
 8. As a player, I want the Minimap Button tooltip to show "Instances n/5" and the time until the next Free Slot, so that I see it without opening anything.
@@ -36,7 +36,7 @@ A new Omny Forever Module, **LockedOut**. It counts each new instance a characte
 - **New Module** `OmnyForever_LockedOut` (ADR 0001), depends only on the Core, account-wide SavedVariables `LockedOutDB`, its own accent colour (one no other Module uses). It registers with the Core with key and name "LockedOut", the accent, a Module Tab builder and a Minimap Button tooltip section. Slash command `/lo` (check in game that it is free).
 - **The game has no API for the count.** The Module counts by itself.
 - **Telling a new instance from the same one.** Preferred: the instance ID inside creature GUIDs (read from a target, mouseover or nameplate inside the instance). Fallback when GUIDs cannot be read (secret values, no creature seen yet): same instance map as the last Entry with no reset seen in between is the same Entry. A reset is seen through the game's reset system message. Ticket 01 verifies in game which of these the client supports.
-- **Entry store (pure)**: per character a list of Entries, each with instance name, instance map ID, instance ID when known, time entered and time last left. Both times are stored because it is not yet known whether the game's hour runs from entering or from leaving; the counting rule is one function that ticket 01's in-game check settles (default: from entering). Entries older than the window are dropped when read. Carries a format version.
+- **Entry store (pure)**: per character a list of Entries, each with instance name, instance map ID, instance ID when known, time entered and time last left. Both times are stored because it is not yet known whether the game's hour runs from entering or from leaving; the counting rule is one function, `Entries.FreesAt`: from leaving (settled in game 2026-12-10, ticket 01); the instance the character stands in never frees its slot, an Entry added by hand counts from its time entered. Entries older than the window are dropped when read. Carries a format version.
 - **Per character, account-readable.** Stored per character (first name + surname, see the Forever platform facts: no realms) in the account-wide `LockedOutDB`, so the tab can list all characters and the rule can become account-wide by summing if the in-game check shows that.
 - **Time** is the real clock (server/epoch time), not session uptime, so Entries survive a client restart.
 - **Adapter** around all game calls and events, each guarded (missing functions, unknown events, secret values never error).

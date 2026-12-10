@@ -1,6 +1,7 @@
 -- LockedOut: the Entry store (pure). Per character the Entries counted
 -- against the Limit, kept in LockedOutDB:
---   db = { version = 1, characters = { ["Omny Bonk"] = { entries = { Entry, ... }, reset = true|nil } } }
+--   db = { version = 1, characters = { ["Omny Bonk"] = { entries = { Entry, ... }, reset = true|nil,
+--     refusals = { { at, count, admitted? }, ... } } } }
 --   Entry = { name, mapID?, instanceID?, entered, left?, manual?, removed? }   (times in seconds since 1970)
 -- `manual` = added by hand (Add): it counts, but is no instance the character
 -- was seen in. `removed` = taken out by hand (Remove): it does not count, but
@@ -21,11 +22,14 @@ Entries.WINDOW = 3600
 Entries.EMPTY_RESET = 1800
 local VERSION = 1
 
--- The counting rule: the moment an Entry frees its slot. The game's hour is
--- taken to run from entering (to be settled in game; were it leaving, this
--- is the one place to change, `left` is stored for it).
-function Entries.FreesAt(entry)
-  return entry.entered + Entries.WINDOW
+-- The counting rule: the moment, seen at `now`, an Entry frees its slot.
+-- The game's hour runs from leaving (in game 2026-12-10: refused 61 minutes
+-- after the oldest run was entered, 49 after it was left). The instance the
+-- character stands in (not left) frees its slot 60 minutes after `now` at the
+-- earliest. An Entry added by hand was never left: from its time entered.
+function Entries.FreesAt(entry, now)
+  if entry.manual then return entry.entered + Entries.WINDOW end
+  return (entry.left or now) + Entries.WINDOW
 end
 
 -- What a creature's GUID says about the instance it stands in:
@@ -75,7 +79,7 @@ end
 
 -- Whether `entry` counts against the Limit at `now`.
 local function counts(entry, now)
-  return not entry.removed and Entries.FreesAt(entry) > now
+  return not entry.removed and Entries.FreesAt(entry, now) > now
 end
 
 -- The newest Entry the character was seen entering (none added by hand): it
@@ -119,6 +123,8 @@ function Store:Enter(character, info, now)
   if created then
     entry = { name = info.name, mapID = info.mapID, entered = now }
     entries[#entries + 1] = entry
+    local refusal = char.refusals and char.refusals[#char.refusals]
+    if refusal and not refusal.admitted then refusal.admitted = now end
   end
   char.reset = nil
   -- Inside again, so not left: a session ending here without a logout (a
@@ -170,9 +176,19 @@ function Store:NeedsID(character)
 end
 
 -- The character is outside at `now`: the Entry it was in keeps the time.
+-- Without a stay this session, an Entry never left is one a session ended
+-- inside without a logout (a crash): it is taken as left now, the latest
+-- possible time, so it frees its slot late rather than early.
 function Store:Leave(character, now)
   local stay = self.inside[character]
-  if stay then stay.entry.left = now end
+  if stay then
+    stay.entry.left = now
+  else
+    local char = self.db.characters[character]
+    for _, entry in ipairs(char and char.entries or {}) do
+      if not entry.left and not entry.manual then entry.left = now end
+    end
+  end
   self.inside[character] = nil
 end
 
@@ -196,7 +212,7 @@ function Store:List(character, now)
   local char = self.db.characters[character]
   for _, entry in ipairs(char and char.entries or {}) do
     if counts(entry, now) then
-      local copy = { freesAt = Entries.FreesAt(entry) }
+      local copy = { freesAt = Entries.FreesAt(entry, now) }
       for k, v in pairs(entry) do copy[k] = v end
       list[#list + 1] = copy
     end
@@ -233,6 +249,33 @@ function Store:Add(character, name, now)
   local entries = self:char(character).entries
   entries[#entries + 1] = { name = name, entered = now, manual = true }
   return true
+end
+
+-- The game's refusals at the portal, to check the counting rule against: how
+-- many are kept per character.
+Entries.REFUSALS = 10
+
+-- The game refused the character a new instance at `now`: kept with the
+-- count at that moment; a new Entry made next marks it `admitted` (the time
+-- the game let a new instance in again). True when this is the first refusal
+-- under the Limit since the game last let a new instance in: the count is
+-- lower than the game's, worth saying once.
+function Store:Refused(character, now)
+  local char = self:char(character)
+  char.refusals = char.refusals or {}
+  local refusals = char.refusals
+  local previous = refusals[#refusals]
+  local count = self:Count(character, now)
+  refusals[#refusals + 1] = { at = now, count = count }
+  while #refusals > Entries.REFUSALS do table.remove(refusals, 1) end
+  return count < Entries.LIMIT
+    and not (previous and not previous.admitted and previous.count < Entries.LIMIT)
+end
+
+-- The character's kept refusals, oldest first: { { at, count, admitted? }, ... }.
+function Store:Refusals(character)
+  local char = self.db.characters[character]
+  return char and char.refusals or {}
 end
 
 -- How many Entries the character has against the Limit at `now`.
@@ -274,4 +317,14 @@ end
 function Entries.Duration(seconds)
   seconds = math.max(0, math.ceil(seconds))
   return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+-- When `listed` (one of List's Entries) frees its slot, seen at `now`:
+-- "free in 12:34", or "free 60:00 after leaving" for the instance the
+-- character stands in (its time only starts when it is left).
+function Entries.FreeText(listed, now)
+  if not listed.left and not listed.manual then
+    return "free " .. Entries.Duration(Entries.WINDOW) .. " after leaving"
+  end
+  return "free in " .. Entries.Duration(listed.freesAt - now)
 end
