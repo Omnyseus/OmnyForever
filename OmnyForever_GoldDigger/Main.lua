@@ -46,6 +46,11 @@ function App.Newest()
   return sessions and sessions:Newest() or {}
 end
 
+-- The best saved Session of the account and its Rate (Sessions:Best), nothing when there is none.
+function App.Best()
+  if sessions then return sessions:Best() end
+end
+
 -- Deletes the saved Session `session` (one of App.Newest), for good.
 function App.Delete(session)
   if sessions and sessions:Delete(session) then refresh() end

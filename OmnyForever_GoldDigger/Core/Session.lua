@@ -136,6 +136,14 @@ function Session.ItemsValue(s)
   return total
 end
 
+-- How many items were looted, all of them together (a stack of 3 counts 3),
+-- those still waiting for their prices too: the tab's "Items".
+function Session.ItemCount(s)
+  local total = 0
+  for _, e in ipairs(s.items) do total = total + e.count end
+  return total
+end
+
 -- The Haul in copper: the looted money plus the Item Value of every looted item.
 function Session.Haul(s)
   return s.money + Session.ItemsValue(s)

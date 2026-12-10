@@ -204,3 +204,42 @@ H.test("carrying over leaves a Session the full name already has", function()
   sessions:Rename("Omny", "Omny Bonk")
   H.eq({ sessions:Current("Omny Bonk") == new, sessions:Current("Omny") == old }, { true, true })
 end)
+
+-- A Session saved by Omny Bonk in `zone`: `seconds` of running time and `copper` looted.
+local function savedOne(sessions, zone, seconds, copper)
+  local s = sessions:Start("Omny Bonk", zone, 1000)
+  sessions:AddMoney("Omny Bonk", copper)
+  return sessions:Stop("Omny Bonk", 1000 + seconds)
+end
+
+H.test("the best saved Session is the one with the highest Rate, whatever its Haul", function()
+  local sessions = Sessions.Open({})
+  savedOne(sessions, "Felwood", 3600, 100000) -- 10g / h
+  local best = savedOne(sessions, "Winterspring", 1800, 60000) -- 12g / h
+  savedOne(sessions, "Tanaris", 7200, 150000) -- 7g 50s / h
+  local s, rate = sessions:Best()
+  H.eq({ s == best, s.zone, rate }, { true, "Winterspring", 120000 })
+end)
+
+H.test("of saved Sessions with the same Rate the newer is the best", function()
+  local sessions = Sessions.Open({})
+  savedOne(sessions, "Felwood", 3600, 100000)
+  local newer = savedOne(sessions, "Winterspring", 1800, 50000)
+  H.eq(sessions:Best() == newer, true)
+end)
+
+H.test("there is no best saved Session when none is saved or none earned anything", function()
+  local sessions = Sessions.Open({})
+  H.eq({ sessions:Best() }, {})
+  savedOne(sessions, "Felwood", 0, 5000) -- stopped at once: no running time, no Rate
+  savedOne(sessions, "Tanaris", 600, 0)
+  H.eq({ sessions:Best() }, {})
+end)
+
+H.test("the character's current Session is no saved one and is never the best", function()
+  local sessions = Sessions.Open({})
+  local saved = savedOne(sessions, "Felwood", 3600, 10000)
+  sessions:Start("Omny Bonk", "Winterspring", 5000)
+  sessions:AddMoney("Omny Bonk", 999999)
+  H.eq(sessions:Best() == saved, true)
+end)

@@ -1,7 +1,10 @@
--- GoldDigger: the Session window. Small, shown only while the character has
--- a Session: its running time, Haul and Rate, a Pause / Resume button and a
--- Stop button. Movable by its title bar; the position is kept in
--- GoldDiggerDB.window (per account).
+-- GoldDigger: the Session window (D1 of the design page). Small, shown only
+-- while the character has a Session. The title bar: a square for the state
+-- and the zone (accent while running, dim while paused) on the left, the
+-- running time (dim) on the right. Below it the Rate big, "/ h" behind it,
+-- the Haul in a row and a thin split bar of its parts; then a Pause /
+-- Resume button and a Stop button. Movable by its title bar; the position
+-- is kept in GoldDiggerDB.window (per account).
 local _, ns = ...
 
 local Style = ns.Style
@@ -10,13 +13,15 @@ local C = Style.COLOR
 local SessionWindow = {}
 ns.SessionWindow = SessionWindow
 
-local WIDTH, PAD, TITLE_H, ROW_H, BUTTON_H = 190, 8, 22, 18, 20
-local ROWS = { "Time", "Haul", "Rate" }
-local HEIGHT = TITLE_H + PAD + #ROWS * ROW_H + PAD + BUTTON_H + PAD
+local WIDTH, PAD, TITLE_H, BUTTON_H = 190, 8, 22, 20
+local DOT = 8 -- the state square
+local RATE_Y = -TITLE_H - PAD -- the Rate's top; GameFontHighlightLarge is about 16 px high
+local HAUL_Y = RATE_Y - 22 -- the Haul row's top (small text, about 10 px)
+local BAR_Y, BAR_H = HAUL_Y - 16, 4 -- the split bar
+local HEIGHT = -BAR_Y + BAR_H + PAD + BUTTON_H + PAD
 local RENDER_EVERY = 1 -- seconds between renders of the running time
 
-local frame, stateText, pauseButton
-local values = {} -- the value text per row label
+local frame, dot, zoneText, timeText, rateText, haulText, splitBar, pauseButton
 
 -- Position ----------------------------------------------------------------------------
 
@@ -45,12 +50,14 @@ local function render()
   if not s then return end
   local now = ns.Game.Now()
   local running = s.state == "running"
-  stateText:SetText(running and "running" or "paused")
   local color = running and C.accent or C.dim
-  stateText:SetTextColor(color[1], color[2], color[3])
-  values.Time:SetText(ns.Format.Duration(ns.Session.RunningTime(s, now)))
-  values.Haul:SetText(Style.Coins(ns.Format.Money(ns.Session.Haul(s))))
-  values.Rate:SetText(Style.Coins(ns.Format.Money(ns.Session.Rate(s, now))) .. " / h")
+  dot:SetVertexColor(color[1], color[2], color[3], 1)
+  zoneText:SetText(type(s.zone) == "string" and s.zone or "GoldDigger")
+  zoneText:SetTextColor(color[1], color[2], color[3])
+  timeText:SetText(ns.Format.Duration(ns.Session.RunningTime(s, now)))
+  rateText:SetText(Style.Coins(ns.Format.Money(ns.Session.Rate(s, now))))
+  haulText:SetText(Style.Coins(ns.Format.Money(ns.Session.Haul(s))))
+  splitBar:SetSplit(ns.Session.Split(s))
   pauseButton.label:SetText(running and "Pause" or "Resume")
 end
 
@@ -67,22 +74,36 @@ local function createTitle()
     savePosition()
   end)
   frame.title = title
-  local name = Style.Text(title, "GameFontNormalSmall", C.accent)
-  name:SetPoint("LEFT", PAD, 0)
-  name:SetText("GoldDigger")
-  stateText = Style.Text(title, "GameFontHighlightSmall", C.dim)
-  stateText:SetPoint("RIGHT", -PAD, 0)
+  dot = Style.Rect(title, C.accent, "OVERLAY")
+  dot:SetSize(DOT, DOT)
+  dot:SetPoint("LEFT", PAD, 0)
+  frame.dot = dot
+  timeText = Style.Text(title, "GameFontHighlightSmall", C.dim)
+  timeText:SetPoint("RIGHT", -PAD, 0)
+  zoneText = Style.Text(title, "GameFontNormalSmall", C.accent)
+  zoneText:SetPoint("LEFT", dot, "RIGHT", 6, 0)
+  frame.zone = zoneText
+  zoneText:SetWidth(WIDTH - PAD - DOT - 6 - 8 - 46 - PAD) -- left of the time ("1:00:00" is about 40 px)
+  zoneText:SetJustifyH("LEFT")
+  zoneText:SetWordWrap(false)
 end
 
-local function createRows()
-  for i, label in ipairs(ROWS) do
-    local y = -TITLE_H - PAD - (i - 1) * ROW_H
-    local name = Style.Text(frame, "GameFontHighlightSmall", C.dim)
-    name:SetPoint("TOPLEFT", PAD, y)
-    name:SetText(label)
-    values[label] = Style.Text(frame, "GameFontHighlightSmall", C.text)
-    values[label]:SetPoint("TOPRIGHT", -PAD, y)
-  end
+-- The Rate big with "/ h" behind it, the Haul row, the split bar.
+local function createBody()
+  rateText = Style.Text(frame, "GameFontHighlightLarge", C.text)
+  rateText:SetPoint("TOPLEFT", PAD, RATE_Y)
+  frame.rate = rateText
+  local perHour = Style.Text(frame, "GameFontHighlightSmall", C.dim)
+  perHour:SetPoint("BOTTOMLEFT", rateText, "BOTTOMRIGHT", 4, 1)
+  perHour:SetText("/ h")
+  local haulLabel = Style.Text(frame, "GameFontHighlightSmall", C.dim)
+  haulLabel:SetPoint("TOPLEFT", PAD, HAUL_Y)
+  haulLabel:SetText("Haul")
+  haulText = Style.Text(frame, "GameFontHighlightSmall", C.text)
+  haulText:SetPoint("TOPRIGHT", -PAD, HAUL_Y)
+  splitBar = ns.SplitBar.New(frame, WIDTH - 2 * PAD, BAR_H)
+  splitBar:SetPoint("TOPLEFT", PAD, BAR_Y)
+  frame.split = splitBar
 end
 
 local function createButtons()
@@ -105,7 +126,7 @@ local function create()
   Style.Fill(frame, C.bg)
   Style.Border(frame, C.line, "OVERLAY")
   createTitle()
-  createRows()
+  createBody()
   createButtons()
   frame.sinceRender = 0
   frame:SetScript("OnUpdate", function(_, elapsed)

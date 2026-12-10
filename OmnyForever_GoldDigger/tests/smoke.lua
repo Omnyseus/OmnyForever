@@ -111,11 +111,23 @@ function Widget:SetShown(shown) if shown then self:Show() else self:Hide() end e
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
 function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
-function Widget:SetText(text) self.text = text end
+-- A font string made from a template the client lacks has no font: setting its text errors, as in WoW.
+function Widget:SetText(text)
+  if self.kind == "FontString" and not self.font then error("FontString:SetText(): Font not set") end
+  self.text = text
+end
 function Widget:SetTexture(texture) self.texture = texture end
 function Widget:GetText() return self.text end
+function Widget:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
+function Widget:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function Widget:CreateTexture() return newWidget("Texture", self) end
-function Widget:CreateFontString() return newWidget("FontString", self) end
+function Widget:CreateFontString(_, _, template)
+  local fs = newWidget("FontString", self)
+  fs.template = template
+  fs.font = template == nil or _G[template] ~= nil
+  return fs
+end
+function Widget:SetFontObject(font) self.font = font ~= nil end
 function Widget:SetPoint(...) self.points = self.points or {}; self.points[#self.points + 1] = { ... } end
 function Widget:ClearAllPoints() self.points = {} end
 function Widget:GetPoint(i) return unpack((self.points or {})[i or 1] or {}) end
@@ -131,6 +143,11 @@ _G.CreateFrame = function(kind, name, parent)
   return w
 end
 _G.UISpecialFrames, _G.tinsert = {}, table.insert
+-- The font templates this client has (FontStyles.xml).
+for _, font in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontHighlight",
+  "GameFontHighlightSmall", "GameFontHighlightLarge", "GameFontHighlightHuge", "GameFontDisableSmall" }) do
+  _G[font] = {}
+end
 -- The Hub's Overview reads the AddOn list; this test only needs it to work.
 _G.C_AddOns = {
   GetNumAddOns = function() return 0 end,
@@ -257,14 +274,28 @@ check(not windowShown(), "the Session window is hidden while no Session exists")
 -- /gd and the Module Tab.
 gd("")
 local hub = OmnyForeverHub
-check(hub and hub:IsShown() and has(visibleTexts(hub), "No Session")
+check(hub and hub:IsShown() and has(visibleTexts(hub), "NO SESSION") and has(visibleTexts(hub), "Ready to farm?")
+  and not has(visibleTexts(hub), "Best Rate so far")
+  and has(visibleTexts(hub), "/gd start \194\183 /gd pause \194\183 /gd resume \194\183 /gd stop")
   and has(visibleTexts(hub), "No saved Sessions yet. Stop a Session and it is listed here."),
-  "/gd opens the Hub on the GoldDigger tab: no Session, none saved")
+  "/gd opens the Hub on the GoldDigger tab: the card says there is no Session (no best Rate: none saved), the commands")
 local function hubButton(text)
   for _, w in ipairs(widgets) do
     if w.kind == "Button" and w.label and w.label.text == text and w:IsVisible() and isInside(w, hub) then return w end
   end
 end
+-- The Session card of the open tab; the first part of a texture's or a text's colour.
+local function theCard()
+  for _, w in ipairs(widgets) do
+    if rawget(w, "card") and isInside(w, hub) then return w.card end
+  end
+end
+local ACCENT, DIM, TRACK, ON_ACCENT = 0.722, 0.541, 0.208, 0.067
+local function tint(w) return w.color and w.color[1] end
+local function textTint(w) return w.textColor and w.textColor[1] end
+check(tint(theCard().stripe) == TRACK and tint(theCard().dot) == DIM and textTint(theCard().state) == DIM
+  and textTint(hubButton("Start Session").label) == ON_ACCENT and not hubButton("Pause") and not hubButton("Stop"),
+  "without a Session the card's stripe and square are grey, Start Session is filled (dark label), no Pause or Stop")
 check(has(gd("nonsense"), "/gd start"), "an unknown /gd command prints the commands")
 check(has(gd("pause"), "No Session") and has(gd("stop"), "No Session") and next(GoldDiggerDB.current) == nil,
   "/gd pause and /gd stop without a Session say so")
@@ -276,10 +307,19 @@ hubButton("Start Session"):Click()
 local s = current()
 check(s and s.state == "running" and s.character == "Omny Bonk" and s.zone == "Felwood" and s.startedAt == wallClock
   and s.money == 0, "Start Session starts the character's Session: running, with character, zone and start")
-check(windowShown() and has(windowTexts(), "running") and has(windowTexts(), "0:00") and has(windowTexts(), "Pause"),
-  "the Session window shows by itself: running, 0:00, a Pause button")
-check(not hubButton("Start Session") and has(visibleTexts(hub), "Session running (Felwood)"),
-  "the tab shows the running Session instead of the Start button")
+local window = GoldDiggerSessionWindow
+check(windowShown() and window.zone.text == "Felwood" and tint(window.dot) == ACCENT and textTint(window.zone) == ACCENT
+  and has(windowTexts(), "0:00") and window.rate.text == "0|cffeda55fc|r" and has(windowTexts(), "/ h") and has(windowTexts(), "Haul")
+  and has(windowTexts(), "Pause") and has(windowTexts(), "Stop") and tint(window.split.track) and window.split.track:IsShown(),
+  "the Session window (D1) shows by itself: accent square and zone, 0:00, the Rate, the Haul, an empty split bar, Pause, Stop")
+check(not hubButton("Start Session") and not has(visibleTexts(hub), "Ready to farm?")
+  and has(visibleTexts(hub), "SESSION RUNNING \194\183 Felwood") and theCard().rate.text == "0|cffeda55fc|r"
+  and has(visibleTexts(hub), "TIME") and has(visibleTexts(hub), "HAUL") and has(visibleTexts(hub), "ITEMS")
+  and theCard().items.text == "0" and hubButton("Pause") and hubButton("Stop")
+  and tint(theCard().stripe) == ACCENT and tint(theCard().dot) == ACCENT and textTint(theCard().state) == ACCENT,
+  "the tab's card shows the running Session instead of Start: accent stripe, state line, Rate, Time / Haul / Items, Pause, Stop")
+check(theCard().rate.template == "GameFontHighlightHuge" and window.rate.template == "GameFontHighlightLarge",
+  "the Rate is the big number: GameFontHighlightHuge on the card, GameFontHighlightLarge in the window")
 check(has(gd("start"), "already exists") and current() == s, "/gd start with a Session says one exists")
 
 loot("Ihr erhaltet Beute: 1 Gold, 2 Silber, 3 Kupfer")
@@ -291,14 +331,14 @@ loot(SECRET)
 check(s.money == 10253, "another player's money and a secret message are not counted, without an error")
 wallClock = wallClock + 1800
 tick(1)
-check(has(windowTexts(), "30:00") and has(windowTexts(), "1|cffffd100g|r 2|cffc7c7cfs|r 53|cffeda55fc|r")
-  and has(windowTexts(), "2|cffffd100g|r 5|cffc7c7cfs|r 6|cffeda55fc|r / h"),
+check(window.title and has(visibleTexts(window.title), "30:00") and has(windowTexts(), "1|cffffd100g|r 2|cffc7c7cfs|r 53|cffeda55fc|r")
+  and window.rate.text == "2|cffffd100g|r 5|cffc7c7cfs|r 6|cffeda55fc|r",
   "half an hour later the window shows 30:00, the Haul and the Rate per hour")
 
 -- Pause and resume (the window's button, /gd).
 GoldDiggerSessionWindow.pause:Click()
-check(s.state == "paused" and has(windowTexts(), "paused") and has(windowTexts(), "Resume"),
-  "the window's Pause button pauses the Session and becomes Resume")
+check(s.state == "paused" and tint(window.dot) == DIM and textTint(window.zone) == DIM and has(windowTexts(), "Resume"),
+  "the window's Pause button pauses the Session (square and zone dim) and becomes Resume")
 loot("Ihr erhaltet Beute: 9 Gold")
 wallClock = wallClock + 600
 tick(1)
@@ -323,6 +363,22 @@ check(#s.items == 3 and held(s, 11078).value == 0 and held(s, 11078).source == "
 tick(1)
 check(has(windowTexts(), "1|cffffd100g|r 22|cffc7c7cfs|r 60|cffeda55fc|r"),
   "the window's Haul is the looted money plus the Item Values")
+-- 1g 2s 53c money and 20s 7c of vendor-valued items: two parts, 1px apart.
+check(window.split.widths.money == 144 and window.split.widths.vendor == 29 and window.split.widths.auction == 0
+  and window.split.parts.money:IsShown() and not window.split.parts.auction:IsShown() and not window.split.track:IsShown(),
+  "the window's split bar (174 px) shows money and vendor-valued items by their share, no auction part")
+check(theCard().haul.text == "1|cffffd100g|r 22|cffc7c7cfs|r 60|cffeda55fc|r" and theCard().items.text == "7"
+  and theCard().time.text == "30:00" and theCard().split.widths.money == 390 and theCard().split.widths.vendor == 77
+  and theCard().split.legend.money.text == "Money 1|cffffd100g|r 2|cffc7c7cfs|r 53|cffeda55fc|r"
+  and theCard().split.legend.vendor.text == "Vendor 20|cffc7c7cfs|r 7|cffeda55fc|r"
+  and theCard().split.legend.auction.text == "Auction 0|cffeda55fc|r",
+  "the card shows Time, Haul and the item count (every looted item), the split bar (468 px) and its legend")
+hubButton("Pause"):Click()
+check(s.state == "paused" and has(visibleTexts(hub), "SESSION PAUSED \194\183 Felwood") and tint(theCard().stripe) == TRACK
+  and tint(theCard().dot) == DIM and textTint(theCard().state) == DIM and hubButton("Resume") and has(windowTexts(), "Resume"),
+  "the card's Pause button pauses the Session: grey stripe, dim state line, Resume (in the window too)")
+hubButton("Resume"):Click()
+check(s.state == "running" and hubButton("Pause") and tint(theCard().stripe) == ACCENT, "the card's Resume button resumes it")
 fireEvent("CHAT_MSG_LOOT", "Bonk bekommt Beute: " .. itemLink(14047) .. "x20.")
 fireEvent("CHAT_MSG_LOOT", "Ihr bekommt den Gegenstand: " .. itemLink(14047) .. "x20.") -- a quest reward, a bought item
 fireEvent("CHAT_MSG_LOOT", "Ihr stellt her: " .. itemLink(14047) .. ".") -- crafted
@@ -391,7 +447,7 @@ check(current().zone == "Tanaris" and current().money == 70 and current("Omny Bo
   "the other character starts its own Session")
 relog(3600, "Omny Bonk")
 s = current()
-check(s.state == "paused" and windowShown() and has(windowTexts(), "paused") and has(windowTexts(), "31:00")
+check(s.state == "paused" and windowShown() and tint(GoldDiggerSessionWindow.dot) == DIM and has(windowTexts(), "31:00")
   and has(windowTexts(), "Resume"),
   "back on the first character its Session is there, paused, the time away not counted")
 gd("resume")
@@ -422,9 +478,13 @@ gd("")
 hub = OmnyForeverHub
 check(has(visibleTexts(hub), "1 saved Session") and hubButton("Start Session") ~= nil,
   "the tab counts the saved Session and offers Start again")
+check(has(visibleTexts(hub), "Best Rate so far: 2|cffffd100g|r 55|cffc7c7cfs|r 13|cffeda55fc|r / h in Felwood"),
+  "the card names the best Rate of the saved Sessions and its zone")
 gd("start")
 GoldDiggerSessionWindow.stop:Click()
 check(#GoldDiggerDB.saved == 2 and current() == nil and not windowShown(), "the window's Stop button stops and saves too")
+check(has(visibleTexts(hub), "Best Rate so far: 2|cffffd100g|r 55|cffc7c7cfs|r 13|cffeda55fc|r / h in Felwood"),
+  "a saved Session without a Rate does not change the best Rate")
 
 -- Auctionator (Auctionator\Source\API1, the real signature: callerID first,
 -- errors like the original; no price before its database is there). Until
@@ -505,8 +565,15 @@ check(vendorCloth and vendorCloth.value == 400 and held(s, 14047).value == 5000,
   "the same item at its vendor price is held beside the one at its auction price")
 tick(1)
 check(has(windowTexts(), "8|cffffd100g|r 92|cffc7c7cfs|r 37|cffeda55fc|r"), "the window's Haul counts both")
+window = GoldDiggerSessionWindow -- made anew since the /reload
+check(window.split.widths.money == 0 and window.split.widths.vendor == 9 and window.split.widths.auction == 164
+  and not window.split.parts.money:IsShown() and window.split.parts.auction:IsShown(),
+  "without looted money the split bar shows vendor- and auction-valued items only")
 _G.Auctionator = nil
-gd("stop")
+gd("")
+hub = OmnyForeverHub
+hubButton("Stop"):Click() -- the card's
+check(current() == nil and not windowShown() and hubButton("Start Session"), "the card's Stop button stops and saves the Session")
 check(#GoldDiggerDB.saved == 3 and #GoldDiggerDB.saved[3].items == 9, "the Session is saved with its items at both price sources")
 
 -- The Ledger: each character's gold per day, in the tab's right column.
@@ -560,9 +627,12 @@ hub = OmnyForeverHub
 check(ledgerTexts() == "Ledger | Total | 195g | Today | +56g | 7 days | +56g | 30 days | +70g | Characters"
   .. " | Omny Bonk | 150g | Hunty Bonk | 45g",
   "after days without a login: 7 days count against the last value before them, 30 days from the first values")
+GameFontHighlightHuge = nil -- a client without that font: the tab is built anew after the /reload
 reload()
 gd("")
 hub = OmnyForeverHub
+check(theCard().rate.template == "GameFontHighlightLarge", "without GameFontHighlightHuge the card's Rate falls back to GameFontHighlightLarge")
+GameFontHighlightHuge = {}
 dump = gd("debug")
 check(has(dump, "Ledger: gold = 1500000 copper, character = Omny Bonk, day = " .. (firstDay + 11))
   and has(dump, "recorded for the character = 1500000 copper, total = 195g, characters = 2")
@@ -620,7 +690,12 @@ check(rowText(sessionRows[4]) == "+ | Felwood | Omny Bonk, " .. dateOf(176527080
 check(#listRows("count") == 0, "no Session is open at first")
 
 -- A click opens a Session: its split and its items, the most valuable first.
+-- The list is 287 px high below the Session card: four Session rows (38 px
+-- each with the gap), three part rows and four item rows (20 px each) fit,
+-- the rest is scrolled to.
 _G.C_Item = { GetItemIconByID = function(id) return "icon:" .. id end }
+local list
+for _, w in ipairs(widgets) do if rawget(w, "list") and isInside(w, hub) then list = w.list end end
 sessionRows[4]:Click()
 -- The parts of the open Session's Haul, as the tab shows them.
 local function partsText()
@@ -630,6 +705,9 @@ local function partsText()
 end
 check(partsText() == "Money | 1g 3s, Vendor-valued items | 33s 7c, Auction-valued items | 0c",
   "an opened Session shows its Haul split into money, vendor-valued and auction-valued items")
+check(#listRows("count") == 4 and has(hubTexts(), "4 saved Sessions  -  scroll for more"),
+  "its items run past the bottom of the list, which says so")
+list.scripts.OnMouseWheel(list, -1) -- two Session rows up: all six items in view
 local itemRows = listRows("count")
 check(#itemRows == 6 and rowText(itemRows[1]) == "[Runenstoff] | x6 | vendor | 24s"
   and rowText(itemRows[2]) == "[Gromsblut] | x2 | vendor | 5s" and rowText(itemRows[5]) == "[Angeschlagene Klaue] | x1 | vendor | 7c"
@@ -640,6 +718,7 @@ local tooltipLink
 GameTooltip.SetHyperlink = function(_, link) tooltipLink = link end
 itemRows[1].scripts.OnEnter(itemRows[1])
 check(tooltipLink == itemLink(14047), "the mouse over an item row shows the item's tooltip")
+list.scripts.OnMouseWheel(list, 1) -- back to the top
 check(rowText(sessionRows[4]):sub(1, 1) == "-", "the open Session's row is marked")
 sessionRows[4]:Click()
 check(#listRows("count") == 0 and rowText(sessionRows[4]):sub(1, 1) == "+", "a second click closes it")
@@ -655,24 +734,27 @@ check(rowText(listRows("count")[1]) == "[Dunkle Rune] | x1 | vendor | 50c" and r
 -- The Session with items at both price sources is longer than the list: the mouse wheel scrolls.
 sessionRows[2]:Click()
 itemRows = listRows("count")
-check(#itemRows == 9 and rowText(itemRows[1]) == "[Lebende Essenz] | x2 | auction | 8g",
-  "opening another Session closes the first")
+check(#itemRows == 8 and #listRows("detail") == 2 and rowText(itemRows[1]) == "[Lebende Essenz] | x2 | auction | 8g",
+  "opening another Session closes the first; eight of its nine items are in view")
 check(partsText() == "Money | 0c, Vendor-valued items | 42s 7c, Auction-valued items | 8g 50s 30c"
   and rowText(itemRows[2]) == "[Runenstoff] | x3 | auction | 50s" and rowText(itemRows[3]) == "[Arkanistengurt] | x1 | vendor | 25s"
   and rowText(itemRows[5]) == "[Runenstoff] | x1 | vendor | 4s" and rowText(itemRows[7]) == "[Angeschlagene Klaue] | x1 | auction | 30c"
   and rowText(itemRows[8]) == "[Angeschlagene Klaue] | x1 | vendor | 7c",
   "the same item at both price sources has two rows; the split adds each to its part")
 check(has(hubTexts(), "4 saved Sessions  -  scroll for more"), "a list longer than the page says so")
-local list
-for _, w in ipairs(widgets) do if rawget(w, "list") and isInside(w, hub) then list = w.list end end
 list.scripts.OnMouseWheel(list, -1)
-check(#listRows("detail") == 2 and #listRows("count") == 9 and rowText(listRows("detail")[2]):find("Felwood", 1, true) ~= nil,
-  "the mouse wheel scrolls the list down, as far as the last row")
+check(#listRows("detail") == 2 and #listRows("count") == 9 and #listRows("part") == 3
+  and rowText(listRows("detail")[2]):find("Felwood", 1, true) ~= nil,
+  "the mouse wheel scrolls the list down")
 itemRows = listRows("count")
 itemRows[1].scripts.OnMouseWheel(itemRows[1], -1)
-check(#listRows("detail") == 2 and #listRows("count") == 9, "at the end it scrolls no further")
+check(#listRows("detail") == 2 and #listRows("count") == 9 and #listRows("part") == 1,
+  "over a row too, as far as the last row")
+itemRows[1].scripts.OnMouseWheel(itemRows[1], -1)
+check(#listRows("part") == 1, "at the end it scrolls no further")
 itemRows[1].scripts.OnMouseWheel(itemRows[1], 1)
-check(#listRows("detail") == 3 and rowText(listRows("detail")[1]):find("Hunty Bonk", 1, true) ~= nil, "and back up, over a row too")
+list.scripts.OnMouseWheel(list, 1)
+check(#listRows("detail") == 2 and rowText(listRows("detail")[1]):find("Hunty Bonk", 1, true) ~= nil, "and back up")
 
 -- Scrolled down, another Session is opened: the clicked row stays in view,
 -- though the long one above it closes.
@@ -683,25 +765,28 @@ check(#sessionRows == 4 and rowText(sessionRows[3]):sub(1, 1) == "-" and partsTe
   and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),
   "opening a Session while scrolled keeps it in view; one without items says so")
 sessionRows[2]:Click()
-check(#listRows("count") == 9, "the long one is open again")
+check(#listRows("count") == 8, "the long one is open again")
 
 -- Delete: asks first.
 local confirm
 for _, w in ipairs(widgets) do if rawget(w, "confirm") and isInside(w, hub) then confirm = w.confirm end end
 check(not confirm:IsVisible(), "no question before a delete is asked for")
+list.scripts.OnMouseWheel(list, -1) -- the two older Sessions below the long one in view
 sessionRows = listRows("detail")
-sessionRows[3].delete:Click()
+check(#sessionRows == 2 and rowText(sessionRows[1]):find("Tanaris | Omny Bonk", 1, true) ~= nil, "scrolled to the older Sessions")
+sessionRows[1].delete:Click()
 check(confirm:IsVisible() and has(hubTexts(), "Delete this saved Session?") and #GoldDiggerDB.saved == 4
   and plain(confirm.note.text):find("Tanaris: Omny Bonk, .-, Time 0:00, Haul 0c") ~= nil,
   "the x of a row asks before deleting, naming the Session")
 confirm.cancel:Click()
-check(not confirm:IsVisible() and #GoldDiggerDB.saved == 4 and #listRows("detail") == 3, "Cancel deletes nothing")
-sessionRows[3].delete:Click()
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 4 and #listRows("detail") == 2, "Cancel deletes nothing")
+sessionRows[1].delete:Click()
 confirm.delete:Click()
-check(not confirm:IsVisible() and #GoldDiggerDB.saved == 3 and #listRows("detail") == 3 and has(hubTexts(), "3 saved Sessions")
+check(not confirm:IsVisible() and #GoldDiggerDB.saved == 3 and #listRows("detail") == 1 and has(hubTexts(), "3 saved Sessions")
   and GoldDiggerDB.saved[1].zone == "Felwood" and #GoldDiggerDB.saved[2].items == 9 and GoldDiggerDB.saved[3].character == "Hunty Bonk",
   "Delete deletes that Session and no other")
 check(#listRows("count") == 9, "the open Session stays open")
+list.scripts.OnMouseWheel(list, 1)
 listRows("detail")[2].delete:Click()
 confirm.delete:Click()
 check(#GoldDiggerDB.saved == 2 and #listRows("detail") == 2 and #listRows("count") == 0 and not has(hubTexts(), "scroll for more"),

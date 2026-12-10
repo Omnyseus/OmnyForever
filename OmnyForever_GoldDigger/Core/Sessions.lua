@@ -180,3 +180,16 @@ function Sessions:Delete(session)
   end
   return false
 end
+
+-- The best saved Session of the account: the one with the highest Rate (of
+-- equal Rates the newer), and that Rate in copper per hour. Nothing when
+-- none is saved or none has a Rate above 0 (no running time or no Haul):
+-- such a Session is nothing to beat. The tab's "Best Rate so far".
+function Sessions:Best()
+  local best, bestRate
+  for _, s in ipairs(self.db.saved) do -- oldest first: ">=" lets the newer win a tie
+    local rate = Session.Rate(s, s.stoppedAt or 0) -- a stopped Session's running time no longer grows
+    if rate > 0 and (not bestRate or rate >= bestRate) then best, bestRate = s, rate end
+  end
+  return best, bestRate
+end

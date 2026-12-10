@@ -263,3 +263,13 @@ H.test("the same item held at both price sources gives two rows", function()
     { id = 14047, link = "[Runecloth]", count = 1, value = 400, source = "vendor" },
   })
 end)
+
+H.test("the item count is every looted item together, valued or still waiting for its prices", function()
+  local s = Session.Start(1000)
+  H.eq(Session.ItemCount(s), 0)
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 3 }, { vendor = 400 })
+  Session.AddItem(s, { id = 14047, link = "[Runecloth]", count = 2 }, { vendor = 400, auction = 1500, bind = 0 })
+  Session.AddItem(s, { id = 8846, link = "[Gromsblood]", count = 4 }, nil)
+  Session.AddItem(s, { id = 7074, link = "[Chipped Claw]", count = 1 }, { vendor = 7 })
+  H.eq(Session.ItemCount(s), 10)
+end)

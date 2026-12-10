@@ -1,6 +1,8 @@
 -- GoldDigger: its Module Tab in the Omny Forever Hub. Two columns:
---   left    the Session: what the character's Session is doing and the Start
---           button (Pause / Resume and Stop are in the Session window).
+--   left    the Session as a card: running or paused its Rate big, its
+--           running time, Haul, item count and the split bar of its Haul,
+--           Pause / Resume and Stop (as in the Session window); without one
+--           the best Rate so far and a Start Session button.
 --           Below it the saved Sessions of the account, newest first: per
 --           Session a row (zone, character, date, running time, Haul, Rate)
 --           that a click opens to the parts of its Haul (money,
@@ -30,15 +32,29 @@ local CHARACTERS_Y = CHANGES_Y - #CHANGES * ROW_H - 40 -- below the changes, a r
 -- beyond that the poorest are summed in one row.
 local MAX_CHARACTERS = math.floor((OmnyForever.PAGE_H - 2 * PAD + CHARACTERS_Y - PAD / 2) / ROW_H)
 
--- The saved Sessions list: the rest of the left column.
-local LIST_TOP = 130
+-- The left column's width (the card and the list).
 local LIST_W = OmnyForever.PAGE_W - 3 * PAD - LEDGER_W
+-- The Session card on top of it (y: px down from the card's top). Both
+-- layers fit the same height, so the list below never moves:
+--   running   state line 14-22, Rate (GameFontHighlightHuge, about 20 px)
+--             30-50, the labels of Time / Haul / Items 58-68 and their
+--             values 71-81, the split bar 92-98, its legend 104-116;
+--             Pause 12-34 and Stop 40-62 at the right (x 404-484)
+--   none      state line, "Ready to farm?" 34-46, the best Rate 54-64 (up to
+--             x 348), Start Session 32-58 (x 364-484), the commands 104-116
+local CARD_H, STRIPE_W, CARD_IN = 128, 3, 16 -- height; the stripe on the left; where the texts start
+local CARD_STATE_Y, CARD_RATE_Y, CARD_VALUES_Y, CARD_BAR_Y, CARD_BAR_H, CARD_HINT_Y = 14, 30, 58, 92, 6, 104
+local CARD_BUTTON_W, START_W = 80, 120
+local CARD_BUTTONS_X = LIST_W - CARD_IN - CARD_BUTTON_W
+-- The saved Sessions list: the rest of the left column, below the card, a
+-- rule (LIST_TOP - 32) and the heading (LIST_TOP - 22).
+local LIST_TOP = PAD + CARD_H + 42
 local LIST_H = OmnyForever.PAGE_H - LIST_TOP - PAD
 local SESSION_H, PART_H, ITEM_H, GAP = 36, 18, 18, 2
 local INDENT, VALUE_RIGHT = 26, -34 -- where a row's texts start; where its money ends (left of the x)
 local WHEEL_STEP = 2 -- rows one notch of the mouse wheel scrolls
 
-local page, statusText, savedText, startButton
+local page, card, savedText
 local listEmptyText, content, confirmPopup
 local opened -- the saved Session shown with the parts of its Haul and its items, nil when none
 local offset, maxOffset = 0, 0 -- rows scrolled away at the top; how many can be, so that the last one is fully shown
@@ -49,44 +65,121 @@ local function money(copper)
   return Style.Coins(ns.Format.Money(copper))
 end
 
--- Session -----------------------------------------------------------------------
-
-local function statusLine(s)
-  if not s then return "No Session. Start one when you begin to farm." end
-  local now = ns.Game.Now()
-  return string.format("Session %s%s: %s, Haul %s, Rate %s / h", s.state, s.zone and (" (" .. s.zone .. ")") or "",
-    ns.Format.Duration(ns.Session.RunningTime(s, now)), money(ns.Session.Haul(s)), money(ns.Session.Rate(s, now)))
-end
-
-local function refreshSession()
-  local s = ns.App.Session()
-  statusText:SetText(statusLine(s))
-  startButton:SetShown(s == nil)
-end
-
-local function buildSession()
-  local heading = Style.Text(page, "GameFontNormal", C.accent)
-  heading:SetPoint("TOPLEFT", PAD, -PAD)
-  heading:SetText("Session")
-  statusText = Style.Text(page, "GameFontHighlightSmall", C.text)
-  statusText:SetPoint("TOPLEFT", PAD, -PAD - 24)
-  statusText:SetPoint("RIGHT", ledgerPanel, "LEFT", -PAD, 0)
-  statusText:SetJustifyH("LEFT")
-  startButton = Style.Button(page, "Start Session", 110, 22, function() ns.App.Start() end)
-  startButton:SetPoint("TOPLEFT", PAD, -PAD - 46)
-  page.start = startButton
-  local hint = Style.Text(page, "GameFontHighlightSmall", C.dim)
-  hint:SetPoint("TOPLEFT", PAD + 122, -PAD - 51)
-  hint:SetText("/gd start, /gd pause, /gd resume, /gd stop")
-end
-
--- Saved Sessions ----------------------------------------------------------------
-
--- "Felwood" and "Omny Bonk, 2026-12-09 21:14, Time 32:00": how a saved Session is named.
+-- "Felwood": where a Session started.
 local function zoneOf(s)
   return type(s.zone) == "string" and s.zone or "Unknown zone"
 end
 
+-- Session -----------------------------------------------------------------------
+
+-- The card on top of the left column. Running or paused: a state line, the
+-- Rate big, Time / Haul / Items, the split bar with its legend, Pause /
+-- Resume and Stop on the right. No Session: "Ready to farm?", the best Rate
+-- of the saved Sessions, a filled Start Session button and the commands.
+-- Both are drawn on a layer of their own (`live`, `idle`) of which one shows.
+-- While running the stripe, the square and the state line are accent;
+-- paused or without a Session the stripe is grey, the others dim.
+local function refreshSession()
+  local s = ns.App.Session()
+  local running = s ~= nil and s.state == "running"
+  local color, stripe = running and C.accent or C.dim, running and C.accent or C.track
+  card.stripe:SetVertexColor(stripe[1], stripe[2], stripe[3], 1)
+  card.dot:SetVertexColor(color[1], color[2], color[3], 1)
+  card.state:SetTextColor(color[1], color[2], color[3])
+  card.live:SetShown(s ~= nil)
+  card.idle:SetShown(s == nil)
+  if not s then
+    card.state:SetText("NO SESSION")
+    local best, rate = ns.App.Best()
+    card.best:SetShown(best ~= nil)
+    if best then
+      card.best:SetText("Best Rate so far: " .. money(rate) .. " / h in " .. zoneOf(best))
+    end
+    return
+  end
+  local now = ns.Game.Now()
+  card.state:SetText("SESSION " .. (running and "RUNNING" or "PAUSED")
+    .. (type(s.zone) == "string" and (" \194\183 " .. s.zone) or ""))
+  card.rate:SetText(money(ns.Session.Rate(s, now)))
+  card.time:SetText(ns.Format.Duration(ns.Session.RunningTime(s, now)))
+  card.haul:SetText(money(ns.Session.Haul(s)))
+  card.items:SetText(tostring(ns.Session.ItemCount(s)))
+  card.split:SetSplit(ns.Session.Split(s))
+  card.pause.label:SetText(running and "Pause" or "Resume")
+end
+
+-- A small label (dim, upper case) with its value below it, at x of the live layer.
+local function cardValue(label, x)
+  local name = Style.Text(card.live, "GameFontHighlightSmall", C.dim)
+  name:SetPoint("TOPLEFT", x, -CARD_VALUES_Y)
+  name:SetText(label)
+  local value = Style.Text(card.live, "GameFontHighlightSmall", C.text)
+  value:SetPoint("TOPLEFT", x, -CARD_VALUES_Y - 13)
+  return value
+end
+
+local function buildSession()
+  card = CreateFrame("Frame", nil, page)
+  card:SetPoint("TOPLEFT", PAD, -PAD)
+  card:SetSize(LIST_W, CARD_H)
+  Style.Fill(card, C.bg)
+  Style.Border(card, C.line)
+  card.stripe = Style.Rect(card, C.track)
+  card.stripe:SetPoint("TOPLEFT")
+  card.stripe:SetPoint("BOTTOMLEFT")
+  card.stripe:SetWidth(STRIPE_W)
+  page.card = card
+  card.dot = Style.Rect(card, C.dim, "OVERLAY")
+  card.dot:SetSize(8, 8)
+  card.dot:SetPoint("TOPLEFT", CARD_IN, -CARD_STATE_Y)
+  card.state = Style.Text(card, "GameFontHighlightSmall", C.dim)
+  card.state:SetPoint("LEFT", card.dot, "RIGHT", 6, 0)
+  card.state:SetWidth(CARD_BUTTONS_X - CARD_IN - 14 - 16) -- up to the buttons
+  card.state:SetJustifyH("LEFT")
+  card.state:SetWordWrap(false)
+
+  -- Running or paused.
+  local live = CreateFrame("Frame", nil, card)
+  live:SetAllPoints()
+  card.live = live
+  card.rate = Style.Text(live, Style.Font("GameFontHighlightHuge", "GameFontHighlightLarge"), C.text)
+  card.rate:SetPoint("TOPLEFT", CARD_IN, -CARD_RATE_Y)
+  local perHour = Style.Text(live, "GameFontHighlight", C.dim)
+  perHour:SetPoint("BOTTOMLEFT", card.rate, "BOTTOMRIGHT", 6, 1)
+  perHour:SetText("/ h")
+  card.time = cardValue("TIME", CARD_IN)
+  card.haul = cardValue("HAUL", CARD_IN + 80)
+  card.items = cardValue("ITEMS", CARD_IN + 210)
+  card.split = ns.SplitBar.New(live, LIST_W - 2 * CARD_IN, CARD_BAR_H, true)
+  card.split:SetPoint("TOPLEFT", CARD_IN, -CARD_BAR_Y)
+  card.pause = Style.Button(live, "Pause", CARD_BUTTON_W, 22, function() ns.App.TogglePause() end)
+  card.pause:SetPoint("TOPLEFT", CARD_BUTTONS_X, -CARD_STATE_Y + 2)
+  card.stop = Style.Button(live, "Stop", CARD_BUTTON_W, 22, function() ns.App.Stop() end)
+  card.stop:SetPoint("TOPLEFT", CARD_BUTTONS_X, -CARD_STATE_Y - 26)
+
+  -- No Session.
+  local idle = CreateFrame("Frame", nil, card)
+  idle:SetAllPoints()
+  card.idle = idle
+  local ready = Style.Text(idle, "GameFontHighlight", C.text)
+  ready:SetPoint("TOPLEFT", CARD_IN, -CARD_RATE_Y - 4)
+  ready:SetText("Ready to farm?")
+  card.best = Style.Text(idle, "GameFontHighlightSmall", C.dim)
+  card.best:SetPoint("TOPLEFT", CARD_IN, -CARD_RATE_Y - 24)
+  card.best:SetWidth(LIST_W - 2 * CARD_IN - START_W - 16) -- left of Start Session
+  card.best:SetJustifyH("LEFT")
+  card.best:SetWordWrap(false)
+  card.start = Style.PrimaryButton(idle, "Start Session", START_W, 26, function() ns.App.Start() end)
+  card.start:SetPoint("TOPRIGHT", -CARD_IN, -CARD_RATE_Y - 2)
+  page.start = card.start
+  local hint = Style.Text(idle, "GameFontHighlightSmall", C.faint)
+  hint:SetPoint("TOPLEFT", CARD_IN, -CARD_HINT_Y)
+  hint:SetText("/gd start \194\183 /gd pause \194\183 /gd resume \194\183 /gd stop")
+end
+
+-- Saved Sessions ----------------------------------------------------------------
+
+-- "Omny Bonk, 2026-12-09 21:14, Time 32:00": how a saved Session is described below its zone.
 local function detailOf(s)
   return string.format("%s, %s, Time %s", type(s.character) == "string" and s.character or "?",
     ns.Game.DateText(s.startedAt or s.stoppedAt) or "no date", ns.Format.Duration(ns.Session.RunningTime(s, ns.Game.Now())))
