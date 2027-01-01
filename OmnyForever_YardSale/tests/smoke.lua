@@ -42,6 +42,7 @@ function Widget:Hide()
   if self.scripts.OnHide then self.scripts.OnHide(self) end
 end
 function Widget:SetShown(shown) if shown then self:Show() else self:Hide() end end
+function Widget:GetParent() return self.parent end
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (self.parent == nil or self.parent:IsVisible()) end
 function Widget:SetSize(w, h) self.sizeW, self.sizeH = w, h end
@@ -262,6 +263,30 @@ currencies = { 1 }; ns.App.Refresh()
 check(button().point[3] == "BOTTOMRIGHT" and button().point[5] == -34, "a vendor with other currencies: below the window")
 currencies = {}; ns.App.Refresh()
 check(button().point[3] == "BOTTOMLEFT", "and back")
+settle()
+ns.App.Refresh()
+local footer = newWidget("Frame", MerchantFrame)
+_G.EUI_MerchantListFunds = newWidget("Frame", footer)
+for _, name in ipairs({ "MerchantRepairItemButton", "MerchantRepairAllButton", "MerchantSellAllJunkButton", "MerchantBuyBackItem" }) do
+  _G[name] = newWidget("Frame", footer)
+end
+settle()
+local function squareAt(x) local b = button(); return b.point[2] == footer and b.point[4] == x and b.sizeW == 30 and b.sizeH == 30 end
+check(squareAt(146) and not visibleText("Sell 1 item") and button().count:IsVisible() and button().count.text == 1,
+  "EllesmereUI's footer, built after the button: a square with the count, after Buyback")
+button().scripts.OnEnter(button())
+check(table.concat(tooltip, "\n"):find("Sell 1 item", 1, true) ~= nil, "its tooltip says what a press does")
+button().scripts.OnLeave(button())
+currencies = { 1 }; ns.App.Refresh()
+check(squareAt(146), "also at a vendor with other currencies")
+currencies = {}
+MerchantBuyBackItem:Hide(); ns.App.Refresh()
+check(squareAt(105), "no Buyback square: it moves up")
+MerchantBuyBackItem:Show(); _G.MerchantGuildBankRepairButton = newWidget("Frame", footer); ns.App.Refresh()
+check(button().point[3] == "BOTTOMRIGHT" and button().sizeW == 150 and visibleText("Sell 1 item"), "no room left in the footer: below the window")
+footer:Hide(); ns.App.Refresh()
+check(button().point[3] == "BOTTOMLEFT" and button().sizeH == 15 and visibleText("Sell 1 item") and not button().count:IsVisible(), "EllesmereUI's footer hidden: back in the strip")
+_G.EUI_MerchantListFunds = nil
 button().scripts.OnEnter(button())
 check(table.concat(tooltip, "\n"):find("Wolf Fang x5  |cff999999marked|r | 2s 50c\n \nTotal | 2s 50c\nThe vendor", 1, true) ~= nil,
   "its tooltip names it, why, and the price of the stack, with the total below")
