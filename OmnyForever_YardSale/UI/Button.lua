@@ -45,6 +45,7 @@ local function showTooltip()
   if not button:IsVisible() or not GameTooltip then return end
   GameTooltip:SetOwner(button, "ANCHOR_BOTTOMRIGHT")
   GameTooltip:AddLine("YardSale", 1, 1, 1)
+  if button.square then GameTooltip:AddLine(button.label:GetText(), 1, 0.82, 0) end -- the square has no room for it
   local worth, row = 0, nil
   for i = 1, math.min(#items, Batch.LIMIT) do
     local item = items[i]
@@ -71,14 +72,65 @@ local function showTooltip()
   if row then drawSum(row) end
 end
 
+-- EllesmereUI's vendor window fills the strip with its own footer: square buttons on
+-- the left, the money on the right. The footer has no name, its money has. Asked
+-- whether it is shown, not visible: the window itself may open later.
+local function ellesmereFooter()
+  local funds = _G.EUI_MerchantListFunds
+  local footer = type(funds) == "table" and funds:GetParent()
+  return footer and footer:IsShown() and footer or nil
+end
+
+local SQUARE, GAP = 30, 5 -- EllesmereUI's buttons in that footer
+local ACTIONS = { "MerchantRepairItemButton", "MerchantRepairAllButton", "MerchantGuildBankRepairButton", "MerchantSellAllJunkButton" }
+
+local function shown(name)
+  local frame = _G[name]
+  return type(frame) == "table" and frame:IsShown() or false
+end
+
+-- Where the next square of the footer starts; nil when the money leaves no room for it.
+local function footerX()
+  local n = 0
+  for _, name in ipairs(ACTIONS) do if shown(name) then n = n + 1 end end
+  local x = n * (SQUARE + GAP)
+  if shown("MerchantBuyBackItem") then
+    if n == #ACTIONS then return nil end
+    x = x + (n > 0 and GAP + 1 or 0) + SQUARE + GAP -- a divider stands before it
+  end
+  return x
+end
+
+-- In EllesmereUI's footer: a square like its own, the logo with the count in the corner.
+-- Else the long button with the logo and the words.
+local function shape(square)
+  local icon, border = button.icon, Style.COLOR.accent
+  if square then border = Style.COLOR.line end
+  button:SetSize(square and SQUARE or 150, square and SQUARE or 15)
+  button.paintBorder(border[1], border[2], border[3], border[4])
+  icon:ClearAllPoints()
+  icon:SetSize(square and 20 or 12, square and 20 or 12)
+  if square then icon:SetPoint("CENTER") else icon:SetPoint("LEFT", 4, 0) end
+  local idle = square and #items == 0
+  icon:SetDesaturated(idle)
+  icon:SetAlpha(idle and 0.45 or 1)
+  button.label:SetShown(not square)
+  button.count:SetShown(square and #items > 0)
+  button.square = square
+end
+
 -- A vendor who takes other currencies shows them in the strip: then the button hangs
 -- below the window, one row under the tabs and other AddOns' buttons.
 -- The window's metal border and its shadow cover the lowest 7 units (screenshot and probe).
 -- Asked of the vendor at every look, not of the frame that shows them: that one
 -- starts out shown, and is put away before it was ever visible, without an OnHide.
 local function place()
+  local footer = ellesmereFooter()
+  local x = footer and footerX()
+  shape(x ~= nil and footer ~= nil)
   button:ClearAllPoints()
-  if ns.Game.OtherCurrencies() then button:SetPoint("TOPRIGHT", MerchantFrame, "BOTTOMRIGHT", -4, -34)
+  if button.square then button:SetPoint("LEFT", footer, "LEFT", x, -3)
+  elseif footer or ns.Game.OtherCurrencies() then button:SetPoint("TOPRIGHT", MerchantFrame, "BOTTOMRIGHT", -4, -34)
   else button:SetPoint("BOTTOMLEFT", MerchantFrame, "BOTTOMLEFT", 9, 8) end
 end
 
@@ -90,13 +142,18 @@ local function build()
   button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   button:SetFrameLevel((ns.Game.Number(MerchantFrame:GetFrameLevel()) or 1) + 10) -- above the window's border
   -- The logo and a coloured border, as on SnackBar's button at the auction house.
-  Style.Border(button, Style.COLOR.accent, "ARTWORK")
+  button.paintBorder = Style.Border(button, Style.COLOR.accent, "ARTWORK")
   local icon = button:CreateTexture(nil, "ARTWORK")
   icon:SetTexture(OmnyForever.ICON)
-  icon:SetSize(12, 12)
-  icon:SetPoint("LEFT", 4, 0)
+  button.icon = icon
   button.label:ClearAllPoints()
   button.label:SetPoint("LEFT", icon, "RIGHT", 5, 0)
+  button.count = Style.Text(button, "NumberFontNormalSmall", Style.COLOR.accent)
+  button.count:SetPoint("BOTTOMRIGHT", -2, 2)
+  -- The Buyback tab and the repair buttons change what stands in EllesmereUI's footer.
+  for _, update in ipairs({ "MerchantFrame_Update", "MerchantFrame_UpdateRepairButtons" }) do
+    if type(_G[update]) == "function" then hooksecurefunc(update, place) end
+  end
   button:SetScript("OnEnter", function(self) self.hovered = true; showTooltip() end)
   button:SetScript("OnLeave", function(self) self.hovered = false; hideTooltip() end)
 end
@@ -106,7 +163,9 @@ function Button.Show(list, selling, again)
   build()
   if not button then return end
   items, continues = list, again or false
+  button.count:SetText(selling and "..." or #list)
   place()
+  C_Timer.After(0, place) -- EllesmereUI builds its footer when the window first opens, maybe after this
   button.label:SetText(Text.Button(#list, selling, again))
   local c = (#list > 0 and not selling) and Style.COLOR.accent or Style.COLOR.dim
   button.label:SetTextColor(c[1], c[2], c[3])

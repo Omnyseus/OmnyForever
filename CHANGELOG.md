@@ -23,7 +23,7 @@
   - With **Show cooldowns** off there is no swipe and no number.
 - **YardSale 0.1.0**: a new Module that **sells your farm loot** at a vendor (`/yard`). It is a new folder.
   - **Mark items** in `/yard`, a grid of your bags: a click goes round Sell, Keep and no mark, a right-click opens a menu. A mark counts for every copy, on all characters, and shows on the items in Baganator's, EllesmereUI's and Blizzard's bags.
-  - **One button** in the vendor's window sells them, ten at a time, so all of it can be bought back; then it says **Continue**. Its tooltip lists what goes, with the prices and the total.
+  - **One button** in the vendor's window sells them, ten at a time, so all of it can be bought back; then it says **Continue**. Its tooltip lists what goes, with the prices and the total. In EllesmereUI's vendor window it is a square with the count, beside Buyback.
   - **Without a mark**: switch on a rarity, grey to legendary. Grey sells everything grey, the others only armor and weapons the vendor pays best for (needs DustBuster). Gear that isn't bound yet has a switch of its own, because bought back it is soulbound.
   - **When a vendor opens** it can sell by itself, one batch per visit. Gear the character has worn never goes by itself, also when another character marked it Sell, and nothing that would push what was just sold out of Buyback. When EllesmereUI or Dejunk sells by itself too, it asks which one shall.
   - **What stays**: worn gear, quest items, equipment sets, gear of a BetaCarrot Situation, and what is pinned, protected or refundable. Each item says why. Everything is off until you switch it on.
