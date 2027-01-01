@@ -7,8 +7,13 @@ ns.Mail = Mail
 -- Whom the worked rows (Core/Shopping.lua) have something to send to: a list
 -- of { name, needs = { { itemID, name, amount } } }. `who` is the one shopped for;
 -- nil: every character, in the order they come up in the rows.
+--
+-- A row that stands for a Snack and its Twins (Twins count as one) has mail =
+-- { { itemID, name, owned } }: what you own of each of them. Its amount is
+-- then shared out over those items, the one you own most of first, each item
+-- once over all receivers; every need names the row's Snack as `snack` (r.key).
 function Mail.Receivers(rows, who)
-  local list, byName = {}, {}
+  local list, byName, left = {}, {}, {}
   local function add(name, r, amount)
     if amount <= 0 then return end
     local to = byName[name]
@@ -16,7 +21,28 @@ function Mail.Receivers(rows, who)
       to = { name = name, needs = {} }
       byName[name], list[#list + 1] = to, to
     end
-    to.needs[#to.needs + 1] = { itemID = r.itemID, name = r.name, amount = amount }
+    if not r.mail then
+      to.needs[#to.needs + 1] = { itemID = r.itemID, name = r.name, amount = amount, snack = r.key }
+      return
+    end
+    if not left[r] then
+      local order = {}
+      for i, m in ipairs(r.mail) do order[i] = { itemID = m.itemID, name = m.name, owned = m.owned or 0 } end
+      table.sort(order, function(a, b)
+        if a.owned ~= b.owned then return a.owned > b.owned end
+        return a.itemID < b.itemID
+      end)
+      left[r] = order
+    end
+    for _, m in ipairs(left[r]) do
+      local take = math.min(amount, m.owned)
+      if take > 0 then
+        to.needs[#to.needs + 1] = { itemID = m.itemID, name = m.name, amount = take, snack = r.key }
+        m.owned, amount = m.owned - take, amount - take
+      end
+    end
+    -- More to send than you own of them (never by Shopping's sums): the Snack itself.
+    if amount > 0 then to.needs[#to.needs + 1] = { itemID = r.itemID, name = r.name, amount = amount, snack = r.key } end
   end
   for _, r in ipairs(rows) do
     if who then add(who, r, r.send)
@@ -41,7 +67,8 @@ function Mail.Cover(receivers, counts, attached, to)
       local more = math.min(need.amount - got, left[need.itemID] or 0)
       left[need.itemID] = (left[need.itemID] or 0) - more
       got = got + more
-      entry.items[j] = { itemID = need.itemID, name = need.name or ("item " .. need.itemID), amount = need.amount, inBags = got }
+      entry.items[j] = { itemID = need.itemID, name = need.name or ("item " .. need.itemID), amount = need.amount, inBags = got,
+        snack = need.snack }
       entry.amount, entry.inBags = entry.amount + need.amount, entry.inBags + got
     end
     list[i] = entry
@@ -51,12 +78,17 @@ end
 
 -- What of `items` (what a receiver needs, each with its itemID and amount) one
 -- of its Setups misses: `missing` is item ID -> how many. In their order.
+-- Items that are Twins of one Snack (their `snack`) share what is missing of it.
 function Mail.Only(items, missing)
-  local list = {}
+  local list, left = {}, {}
   for _, item in ipairs(items) do
-    local amount = math.min(item.amount, missing[item.itemID] or 0)
+    local key = item.snack or item.itemID
+    if left[key] == nil then left[key] = missing[key] or 0 end
+    local amount = math.min(item.amount, left[key])
     if amount > 0 then
-      list[#list + 1] = { itemID = item.itemID, name = item.name, amount = amount, inBags = item.inBags and math.min(item.inBags, amount) }
+      left[key] = left[key] - amount
+      list[#list + 1] = { itemID = item.itemID, name = item.name, amount = amount, inBags = item.inBags and math.min(item.inBags, amount),
+        snack = item.snack }
     end
   end
   return list
@@ -114,4 +146,56 @@ function Mail.Pick(needs, stacks, room, attached)
     end
   end
   return plan
+end
+
+-- What is not at hand for each character mail goes to, of worked rows for all
+-- characters (Shopping.WorkAll) and what is covered of them (Mail.Cover): a
+-- list of { name, bank, buy, items = { { itemID, name, bank, buy } } }. bank:
+-- how many of an item that is to send are not in the bags nor in the mail
+-- being written, so in the bank; buy: how many of a row's Snack the character
+-- misses beyond what can be sent. Only characters and items with one of the
+-- two: first what is to send, then what is only to buy. Not the character you
+-- play, nor one your mail does not reach.
+function Mail.Missing(rows, covered)
+  local list, byName = {}, {}
+  local function itemOf(who, itemID, name)
+    local entry = byName[who]
+    if not entry then
+      entry = { name = who, bank = 0, buy = 0, items = {}, byID = {} }
+      byName[who], list[#list + 1] = entry, entry
+    end
+    local item = entry.byID[itemID]
+    if not item then
+      item = { itemID = itemID, name = name or ("item " .. itemID), bank = 0, buy = 0 }
+      entry.byID[itemID], entry.items[#entry.items + 1] = item, item
+    end
+    return item, entry
+  end
+  for _, sent in ipairs(covered or {}) do
+    for _, it in ipairs(sent.items) do
+      local bank = it.amount - it.inBags
+      if bank > 0 then
+        local item, entry = itemOf(sent.name, it.itemID, it.name)
+        item.bank, entry.bank = item.bank + bank, entry.bank + bank
+      end
+    end
+  end
+  for _, r in ipairs(rows) do
+    for _, part in ipairs(r.parts or {}) do
+      local buy = (part.me or part.far or r.notSold) and 0 or math.max(0, (part.missing or 0) - (part.send or 0))
+      if buy > 0 then
+        local item, entry = itemOf(part.name, r.itemID, r.name)
+        item.buy, entry.buy = item.buy + buy, entry.buy + buy
+      end
+    end
+  end
+  for _, entry in ipairs(list) do entry.byID = nil end
+  return list
+end
+
+-- The sums of Mail.Missing: how many items to take out of the bank, how many to buy.
+function Mail.MissingTotal(missing)
+  local bank, buy = 0, 0
+  for _, entry in ipairs(missing) do bank, buy = bank + entry.bank, buy + entry.buy end
+  return bank, buy
 end

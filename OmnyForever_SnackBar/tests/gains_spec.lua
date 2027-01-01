@@ -130,3 +130,32 @@ H.test("an empty Setup is worth nothing", function()
   local r = work()
   H.eq({ r.wipe.count, r.full.count, Gains.Text(r.stats) }, { 0, 0, "" })
 end)
+
+H.test("Twins are the other foods of the very same Well Fed", function()
+  local SWIFTSTRIKE, BAT, PAMPLONA, RAPTOR, WOLF_STEAK, NATURAL = 250072, 250067, 250066, 250075, 18045, nil
+  H.eq(Gains.Twins(FLANK), { SWIFTSTRIKE })
+  H.eq(Gains.Twins(SWIFTSTRIKE), { FLANK })
+  H.eq(Gains.Twins(BAT), { PAMPLONA, RAPTOR })
+  -- +15 Agility is no Twin of +20, nor is an elixir, a flask or an unknown item one of anything.
+  for _, id in ipairs(Gains.Twins(WOLF_STEAK)) do H.eq(Gains.Of(id), { Agi = 15 }) end
+  H.eq({ Gains.Twins(MONGOOSE), Gains.Twins(TITANS), Gains.Twins(1) }, { {}, {}, {} })
+  for id, b in pairs(Gains.BUFFS) do
+    if b.one ~= "food" then H.eq(Gains.Twins(id), {}, "item " .. id) end
+    for _, twin in ipairs(Gains.Twins(id)) do H.eq(Gains.Of(twin), Gains.Of(id), "item " .. id) end
+  end
+end)
+
+H.test("a food and its Twins are one group with one key", function()
+  local SWIFTSTRIKE = 250072
+  H.eq(Gains.Group(FLANK), { FLANK, SWIFTSTRIKE })
+  H.eq(Gains.Group(SWIFTSTRIKE), Gains.Group(FLANK))
+  H.eq({ Gains.Key(FLANK), Gains.Key(SWIFTSTRIKE) }, { FLANK, FLANK })
+  -- No Twin, no group: an elixir, an unknown item.
+  H.eq({ Gains.Group(MONGOOSE), Gains.Group(1) }, {})
+  H.eq({ Gains.Key(MONGOOSE), Gains.Key(1) }, { MONGOOSE, 1 })
+  for id in pairs(Gains.BUFFS) do
+    local group = Gains.Group(id)
+    H.eq(group ~= nil, #Gains.Twins(id) > 0, "item " .. id)
+    if group then H.eq(Gains.Key(id), group[1], "item " .. id) end
+  end
+end)

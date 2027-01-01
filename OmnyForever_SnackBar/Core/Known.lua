@@ -284,12 +284,13 @@ Known.WELL_FED = 1248406
 -- The potions that give health or mana back at once, the healthstones and the
 -- Demonic and Dark Rune: "health", "mana" or "both" (a Rejuvenation Potion).
 -- The Bar shows the game's cooldown numbers on these (UI/Bar.lua). From
--- Forever's client data (build 1.60.1.71542: the items whose spell is Healing Potion, Healing Draught,
+-- Forever's client data (wow-data forever/data/consumables.csv, build
+-- 1.60.1.71542: the items whose spell is Healing Potion, Healing Draught,
 -- Restore Mana or Rejuvenation Potion, and Forever's own Discolored and
 -- Restored ones; the healthstones and runes from ItemEffect, build
 -- 1.60.1.71619); test items left out. The potions share one cooldown, the
 -- healthstones and runes another (spell category 1153). Nothing else on
--- purpose: no mana gems, teas, Whipper Root
+-- purpose (the user's choice, 2026-12-28): no mana gems, teas, Whipper Root
 -- Tuber, nor the Frozen Rune, which gives nothing back.
 Known.RESTORES = {}
 for kind, ids in pairs({

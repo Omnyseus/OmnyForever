@@ -1,35 +1,28 @@
--- SnackBar: its Module Tab in the Omny Forever Hub. Four sub-tabs and, at the
--- right end of their row, the switch Everything in my bags (Bag Mode): it is
--- for the whole Bar, whichever sub-tab shows. While it is on the Setups rest,
--- which the Setups sub-tab says; they can still be edited.
+-- SnackBar: its Module Tab in the Omny Forever Hub. Three sub-tabs.
 --
 -- Setups (the workspace)
---   Left: how the Bar picks its Setup (Automatic by the Conditions, or one
---   Pinned) with what that means, then the Setups in their order of priority.
---   Two marks that never mix: the highlighted row is the Setup the right side
---   edits; the ON BAR / PINNED tag is the Setup the Bar shows now. New,
---   Presets, Up / Down (priority) below the list; a double click renames, a
---   drag moves a Setup in the priority, a right-click opens its menu.
---   Right: the Setup being edited. Its name with Pin, Rename, Delete and
---   whether and when it shows; below, Snacks (its Snacks in their order on the
---   Bar with count and Buff, move (^ v or a drag), Forget, remove, a
---   right-click menu, all sorted by kind or by name on a click; beside them the picker: the consumables in the bags or
---   the Common ones, a box that searches them and adds any item by ID or name,
---   an item dragged onto the page) and Conditions (the Building
---   Blocks, each Ignore / Is / Is not with its values). On a wide page both
---   show side by side, else as two sub-tabs.
--- In my bags
---   A card with the consumables in the bags now, by kind: what the Bar shows in
---   Bag Mode. A click crosses an item out (off the Bar for good, still in the
---   card), another brings it back.
+--   Left: what the Bar shows, in one menu (Automatic by the Conditions, always
+--   one Setup, that is Pinned, or Everything in my bags, Bag Mode), then the
+--   Setups in their order of priority, and Everything in my bags. The
+--   highlighted entry is the one the right side shows; the dot is the one the
+--   Bar shows now. A double click renames, a drag moves a Setup in the
+--   priority, a right-click opens its menu.
+--   Right: the Setup: its name with Rename, Duplicate, Delete and what full
+--   buffs cost (a click opens the whole table), when it shows (Conditions opens
+--   them in its place), and its Snacks as icons, a box for each Bar. A
+--   drag moves a Snack, to another Bar too; a click shows its details in a card
+--   under it; a right-click opens its menu. The + square at the end of every Bar
+--   opens the picker beside it for that Bar and takes what is dropped on it. Below
+--   the Bars the Setup's Reagent Bar (UI/ReagentBar.lua).
+--   Everything in my bags: the consumables in the bags now, by kind. A click
+--   hides an item or a Reagent (off the Bar for good, still listed), another brings it
+--   back.
 -- Shopping (UI/Shop.lua)
---   Every Snack of every Setup with its Want, and the Shopping List.
--- Bar appearance
---   The settings of the Bar itself, the same for every Setup: its Layout,
---   direction, Anchor, sizes; when a count is low and a Buff runs out soon,
---   what is marked; Show, Background, Click to use, Hide empty, Hide used, Ask
---   before replacing. The Bar is moved with the Hub's Move... > Bar (the
---   Core's layout editor, which also resets it), not from this page.
+--   Snacks with their Want and the Shopping List; Reagents (UI/Reagents.lua) with
+--   the count from which each is low, Auto-buy and Want; side by side on a wide page.
+-- Settings (UI/Settings.lua)
+--   The settings of the Bar, the same for every Setup, in groups. The Bar is
+--   moved with the Hub's Move... (the Core's layout editor), not from here.
 --
 -- The page is at least 838 x 489 and grows with the Hub: the Hub calls
 -- page.OmnyResize(w, h) (set in Tab.Build) and the tab lays itself out anew.
@@ -37,7 +30,6 @@ local _, ns = ...
 
 local Style = ns.Style
 local C = Style.COLOR
-local Format = ns.Format
 local Conditions = ns.Conditions
 
 local Tab = {}
@@ -46,20 +38,31 @@ ns.Tab = Tab
 local MIN_W, MIN_H = OmnyForever.PAGE_W or 838, OmnyForever.PAGE_H or 489
 local PAD = 16
 local HEAD_H = 34 -- the sub-tab row
-local SELECTED = { 0.153, 0.2, 0.271, 1 } -- the row being edited
+local LEFT_W = 212
+local PANE_Y = 74 -- where what is below a Setup's name and rule starts
+local SELECTED = { 0.153, 0.2, 0.271, 1 } -- the entry shown on the right
 local QUIET = { 0.765, 0.808, 0.855 }
 local RED = "|cffe64c4c"
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 local page
 local W, H = MIN_W, MIN_H -- the page as last laid out
-local view -- the sub-tab shown: "setups", "bags", "shop" or "bar" (first: "bags" in Bag Mode, else "setups")
-local modeSwitch
+local view -- the sub-tab shown: "setups", "shop" or "settings"
 local views, viewButtons = {}, {}
 local selected -- the index of the Setup the tab edits (nil: the one on the Bar)
+local onBags = false -- Everything in my bags is shown in place of a Setup
+local mode = "snacks" -- what of the Setup: "snacks", "rules" (Conditions) or "worth"
+local adding -- the Bar the picker adds to, while it is open
+local picked -- the Snack whose details show
 
 -- Whether the tab is on screen (the Hub open on it).
 function Tab.Visible() return page ~= nil and page:IsVisible() end
+
+-- The Setup whose Bars the page shows (0: Everything in my bags), nil on the other pages.
+function Tab.BarsOpen()
+  if not Tab.Visible() or view ~= "setups" then return nil end
+  return onBags and 0 or Tab.Selected()
+end
 
 -- The index of the Setup the tab edits.
 function Tab.Selected()
@@ -70,23 +73,41 @@ end
 
 local function setups() return ns.App.Setups() end
 
+-- What is open besides the picker and the card: Tab.setting, the Bar whose
+-- own settings show, the same of the Reagent Bar (UI/ReagentBar.lua), and the form of a new Setup (both UI/Popups.lua).
+function Tab.Dismiss()
+  Tab.setting, Tab.reagentAdding = nil, nil
+  if Tab.CloseNew then Tab.CloseNew() end
+end
+
+-- Shows Setup i (nil: the one on the Bar) and its Snacks.
 local function select(i)
-  selected = i
+  Tab.Dismiss()
+  selected, onBags = i, false
+  mode, adding, picked = "snacks", nil, nil
   Tab.Refresh()
 end
 Tab.Select = select
+
+local function setMode(to)
+  Tab.Dismiss()
+  mode, adding = to, nil
+  Tab.Refresh()
+end
 
 local function clamp(v, low, high) return math.max(low, math.min(high, v)) end
 
 local function tooltip(owner, line, note)
   owner:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
-    GameTooltip:AddLine(line, 1, 1, 1)
-    if note then GameTooltip:AddLine(note, 0.7, 0.7, 0.7, true) end
+    GameTooltip:AddLine(type(line) == "function" and line() or line, 1, 1, 1)
+    if note then GameTooltip:AddLine(type(note) == "function" and note() or note, 0.7, 0.7, 0.7, true) end
     GameTooltip:Show()
   end)
   owner:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
+
+Tab.Tip = tooltip
 
 local function heading(parent, text, x, y)
   local h = Style.Text(parent, "GameFontDisableSmall", C.accent)
@@ -116,204 +137,32 @@ local function setChosen(b, on)
   b.label:SetTextColor(color[1], color[2], color[3])
 end
 
-local function itemTooltip(owner, anchor, itemID, extra)
+-- The item's own tooltip with `extra` in the accent below, and `note` above that.
+local function itemTooltip(owner, anchor, itemID, extra, note)
   GameTooltip:SetOwner(owner, anchor)
   if not (GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, itemID)) then
     GameTooltip:AddLine(ns.App.Item(itemID).name or ("item " .. itemID), 1, 1, 1)
   end
+  if note then GameTooltip:AddLine(note, 0.7, 0.7, 0.7, true) end
   if extra then GameTooltip:AddLine(extra, C.accent[1], C.accent[2], C.accent[3]) end
   GameTooltip:Show()
 end
 
--- Bar appearance ------------------------------------------------------------------------
+-- Dragging a Snack or a Setup to another place ---------------------------------------------
 
-local controls = {} -- refresh functions of the settings
-local cards = {} -- shape, warn, behave: each lays its rows out from card.y down
-local barHint
-local CONTROL_X = 120
-
-local function card(key, title)
-  local f = CreateFrame("Frame", nil, views.bar)
-  Style.Fill(f, C.bg)
-  Style.Border(f, C.line)
-  heading(f, title, 12, 10)
-  f.y, f.notes = 28, {}
-  cards[key] = f
-  return f
-end
-
--- One faint line explaining the row above it.
-local function note(f, x, text)
-  local n = Style.Text(f, "GameFontDisableSmall", C.faint)
-  n:SetPoint("TOPLEFT", x, -f.y)
-  n:SetJustifyH("LEFT")
-  n:SetWordWrap(false)
-  n:SetText(text)
-  f.notes[#f.notes + 1] = { text = n, x = x }
-  f.y = f.y + 16
-end
-
--- A row of buttons for a choice setting; the picked one marked.
-local function choice(f, label, key, options)
-  local text = Style.Text(f, "GameFontHighlightSmall", C.dim)
-  text:SetPoint("TOPLEFT", 12, -f.y - 4)
-  text:SetText(label)
-  local list = {}
-  local x = CONTROL_X
-  for _, o in ipairs(options) do
-    local b = Style.Button(f, o.label, o.width or 80, 20, function() ns.App.SetSetting(key, o.value) end)
-    b:SetPoint("TOPLEFT", x, -f.y)
-    if o.note then tooltip(b, o.label, o.note) end
-    x = x + (o.width or 80) + 4
-    list[#list + 1] = { button = b, value = o.value, labels = o.labels }
-  end
-  f.y = f.y + 26
-  controls[#controls + 1] = function(settings)
-    for _, entry in ipairs(list) do
-      -- A label that depends on the direction (Anchor: Left / Top).
-      if entry.labels then entry.button.label:SetText(entry.labels[settings.orientation] or entry.labels.horizontal) end
-      setChosen(entry.button, settings[key] == entry.value)
-    end
-  end
-end
-
--- "-" value "+" for a number setting.
-local function stepper(f, label, key, noteText)
-  local text = Style.Text(f, "GameFontHighlightSmall", C.dim)
-  text:SetPoint("TOPLEFT", 12, -f.y - 4)
-  text:SetText(label)
-  local minus = Style.Button(f, "-", 20, 20, function() ns.App.StepSetting(key, -1) end)
-  minus:SetPoint("TOPLEFT", CONTROL_X, -f.y)
-  local value = Style.Text(f, "GameFontHighlightSmall", C.text)
-  value:SetPoint("LEFT", minus, "RIGHT", 6, 0)
-  value:SetWidth(104)
-  value:SetJustifyH("CENTER")
-  local plus = Style.Button(f, "+", 20, 20, function() ns.App.StepSetting(key, 1) end)
-  plus:SetPoint("LEFT", value, "RIGHT", 6, 0)
-  f.y = f.y + 24
-  if noteText then
-    note(f, 12, noteText)
-    f.y = f.y + 2
-  end
-  controls[#controls + 1] = function(settings) value:SetText(Format.Setting(key, settings[key])) end
-end
-
--- A switch for setting `key` with one line saying what it does (and the long
--- story as its tooltip); `set` and `get` instead of the setting itself when given.
-local function switch(f, label, key, noteText, tip, set, get)
-  local s = Style.Switch(f, label, set or function(on) ns.App.SetSetting(key, on) end)
-  s:SetPoint("TOPLEFT", 12, -f.y - 2)
-  if tip then tooltip(s, label, tip) end
-  f.y = f.y + 20
-  if noteText then note(f, 49, noteText) end
-  f.y = f.y + 4
-  controls[#controls + 1] = function(settings)
-    if get then s:SetOn(get() == true) else s:SetOn(settings[key]) end
-  end
-  return s
-end
-
-local function createBarView()
-  local v = views.bar
-  local intro = Style.Text(v, "GameFontHighlightSmall", C.dim)
-  intro:SetPoint("TOPLEFT", PAD, -10)
-  intro:SetText("How the Bar looks and behaves. These settings are the same for every Setup.")
-
-  local f = card("shape", "SHAPE AND SIZE")
-  choice(f, "Layout", "layout", {
-    { label = "One Bar", value = "one", note = "Each icon shows its count and the time left of its Buff." },
-    { label = "Stacked", value = "stacked",
-      note = "Two bars: the counts at the bottom, the times of the Buffs on top of them." },
-  })
-  choice(f, "Direction", "orientation", {
-    { label = "Horizontal", value = "horizontal" }, { label = "Vertical", value = "vertical" },
-  })
-  local anchorNote = "The side of the Bar that stays in place when Snacks come and go (Hide empty, another Setup)."
-  choice(f, "Anchor", "anchor", {
-    { label = "Left", value = "start", width = 54, note = anchorNote, labels = { horizontal = "Left", vertical = "Top" } },
-    { label = "Center", value = "center", width = 54, note = anchorNote },
-    { label = "Right", value = "end", width = 54, note = anchorNote, labels = { horizontal = "Right", vertical = "Bottom" } },
-  })
-  note(f, CONTROL_X, "The side that stays put as Snacks come and go.")
-  f.y = f.y + 4
-  stepper(f, "Icon size", "size")
-  stepper(f, "Spacing", "gap")
-  stepper(f, "Scale", "scale")
-  f.y = f.y + 6
-
-  f = card("warn", "WARNINGS")
-  stepper(f, "Low count", "lowCount", "At or below this the count is bigger and orange.")
-  stepper(f, "Running out", "warnSeconds", "A Buff with this little time left turns orange.")
-  switch(f, "Highlight missing Buffs", "highlightMissing", "Marks a Snack red while its Buff is not running.",
-    "A Snack whose Buff is not running is marked red (only Snacks SnackBar has seen give a Buff).")
-  switch(f, "Show what doesn't stack", "showOverlap", "Marks Snacks a Buff on you or a class Buff replaces.",
-    "Scrolls and some elixirs don't stack with the class Buff of their stat, nor with each other (one crit"
-      .. " elixir, Juju Power over Grizzly...). Marked \"class\" or \"other\" (grey) while such a Buff is on you,"
-      .. " and \"ask\" (blue) when a class that casts it is in your group or you are one.")
-  f.y = f.y + 2
-
-  f = card("behave", "BEHAVIOUR")
-  switch(f, "Show the Bar", "shown")
-  switch(f, "Background", "background")
-  switch(f, "Click to use", "clickToUse", "A click on an icon uses that Snack.")
-  switch(f, "Hide empty", "hideEmpty", "Leaves out a Snack with none left and no Buff running.",
-    "A Snack with none left in the bags and no Buff running is left off the Bar.")
-  switch(f, "Hide used", "hideUsed", "Leaves out a Snack while its Buff runs, until it runs out.",
-    "A Snack whose Buff is running is left off the Bar and comes back once the Buff has as little time left as"
-      .. " Running out says (or has ended, with Running out at never). Changes in combat show once it ends.")
-  switch(f, "Ask before replacing", "askReplace", "Weapon Snacks ask which enchant to replace.",
-    "Stones, oils and poisons go on the main hand, then on the off hand. When every weapon already has an"
-      .. " enchant, a click opens a popup with the time each has left and asks which to replace (not in"
-      .. " combat). Off: the enchant that runs out first is replaced.")
-  switch(f, "Show cooldowns", "showCooldown", "The item's cooldown as a swipe over its icon.",
-    "The item's cooldown as a swipe over its icon, as in your bags: the short wait after any use, the shared"
-      .. " potion cooldown, a food's own.")
-  f.y = f.y + 2
-
-  barHint = paragraph(v)
-  barHint:SetText("Changes made in combat show once it ends. A time with ~ is an estimate: in combat the game may"
-    .. " hide your buffs.")
-end
-
--- Two columns of cards (Shape, Warnings below it | Behaviour); three on a wide page.
-local function layoutBar()
-  local three = W >= 1180
-  local n, gap, top = three and 3 or 2, 12, 32
-  local cw = math.min(460, math.floor((W - 2 * PAD - (n - 1) * gap) / n))
-  local function place(f, col, y)
-    f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", PAD + col * (cw + gap), -y)
-    f:SetSize(cw, f.y)
-    for _, entry in ipairs(f.notes) do entry.text:SetWidth(cw - entry.x - 12) end
-  end
-  place(cards.shape, 0, top)
-  if three then
-    place(cards.warn, 1, top)
-    place(cards.behave, 2, top)
-  else
-    place(cards.warn, 0, top + cards.shape.y + gap)
-    place(cards.behave, 1, top)
-  end
-  barHint:ClearAllPoints()
-  barHint:SetPoint("TOPLEFT", PAD + (n - 1) * (cw + gap) + 2, -(top + cards.behave.y + gap))
-  barHint:SetWidth(cw - 4)
-end
-
--- Dragging a row to another place, and the right-click menus ---------------------------------
-
--- The two lists whose rows can be dragged (as DingDong's Reminders): "items"
--- (the Snacks of the Setup, by item ID) and "setups" (by name; not the
--- Default). Each: rows, step (a row's height with its gap), count() (the rows
--- that can move), key(row) (what the row shows, nil when it cannot move) and
--- move(key, gap) (`gap` rows stand above the place it was let go).
+-- What can be dragged: "items" (the Snacks of the Setup, by item ID) and
+-- "setups" (by name; not the Default). Each: key(row) (what the row shows, nil
+-- when it cannot move), aim() (the place under the mouse, nil outside, and
+-- draws where it would go) and move(key, place).
 local lists = {}
 local renameBox -- the box a Setup is renamed in (made with the detail)
-local drag -- while a row is dragged: { list, key, gap (nil outside the list) }
+local drag -- while something is dragged: { list, key, place }
 local hold -- while the mouse is down on a row, not yet moved: { list, row, key, wait }
 local dragDriver, dropLine, heldFrame
 local HOLD_FOR = 0.2 -- seconds until a held row looks picked up; a click is shorter
+local paintPlus -- defined with the Snacks: the + squares light up during a drag
 
--- Whether the row showing `key` in list `name` is the one being dragged.
+-- Whether what shows `key` in list `name` is being dragged.
 local function dragged(name, key)
   return drag ~= nil and drag.list == lists[name] and drag.key == key
 end
@@ -333,6 +182,7 @@ local function stopDrag()
   ns.Game.MoveCursor(false)
   dropLine:Hide()
   dragDriver:Hide()
+  paintPlus()
 end
 
 -- The client only calls it a drag once the mouse moves; the frame says before
@@ -348,27 +198,27 @@ local function onHold(elapsed)
   ns.Game.MoveCursor(true)
 end
 
--- Follows the mouse: the line shows where the row would go. Beside the list,
--- or more than a row above or below it, there is no such place.
-local function onDrag()
-  ns.Game.MoveCursor(true)
-  local list = drag.list
-  local first, count = list.rows[1], list.count()
-  local left, top = first:GetLeft(), first:GetTop()
+-- The mouse as seen from the top left of `frame` (right, down), nil before it is on screen.
+local function mouseIn(frame)
+  local left, top = frame:GetLeft(), frame:GetTop()
   if not (left and top) then return end
   local x, y = GetCursorPosition()
-  local scale = first:GetEffectiveScale()
-  x, y = x / scale - left, top - y / scale
-  if x < 0 or x > first:GetWidth() or y < -list.step or y > (count + 1) * list.step then
-    drag.gap = nil
-    dropLine:Hide()
-    return
-  end
-  drag.gap = clamp(math.floor(y / list.step + 0.5), 0, count)
+  local scale = frame:GetEffectiveScale()
+  return x / scale - left, top - y / scale
+end
+
+local function showDropLine(anchor, x, y, w, h)
   dropLine:ClearAllPoints()
-  dropLine:SetPoint("TOPLEFT", first, "TOPLEFT", 0, 1 - drag.gap * list.step)
-  dropLine:SetWidth(first:GetWidth())
+  dropLine:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, -y)
+  dropLine:SetSize(w, h)
   dropLine:Show()
+end
+
+local function onDrag()
+  ns.Game.MoveCursor(true)
+  dropLine:Hide()
+  drag.place = drag.list.aim()
+  paintPlus()
 end
 
 local function startHold(list, row, button)
@@ -384,6 +234,8 @@ local function startDrag(list, row)
   local key = list.key(row)
   if key == nil then return end
   drag = { list = list, key = key }
+  Tab.Dismiss()
+  adding, picked = nil, nil -- nothing lies over the places it can go to
   GameTooltip:Hide()
   dragDriver:Show()
   Tab.Refresh()
@@ -391,9 +243,9 @@ end
 
 local function drop()
   if not drag then return end
-  local list, key, gap = drag.list, drag.key, drag.gap
+  local list, key, place = drag.list, drag.key, drag.place
   stopDrag()
-  if not (gap and list.move(key, gap)) then Tab.Refresh() end
+  if not (place and list.move(key, place)) then Tab.Refresh() end
 end
 
 -- Makes `row` one that can be dragged within list `name`; onUp(row, button)
@@ -418,7 +270,6 @@ local function createDrag()
   end)
   host:SetScript("OnHide", stopDrag) -- another sub-tab, or the Hub closed
   dropLine = CreateFrame("Frame", nil, host)
-  dropLine:SetHeight(2)
   dropLine:SetFrameLevel((host:GetFrameLevel() or 0) + 15) -- above the rows
   Style.Fill(dropLine, C.accent)
   dropLine:Hide()
@@ -426,7 +277,7 @@ local function createDrag()
   heldFrame:SetFrameLevel((host:GetFrameLevel() or 0) + 15)
   Style.Border(heldFrame, C.accent, "OVERLAY")
   heldFrame:Hide()
-  Tab.dropLine, Tab.heldFrame = dropLine, heldFrame -- for tests/smoke.lua
+  Tab.dropLine, Tab.heldFrame, Tab.dragDriver = dropLine, heldFrame, dragDriver -- for tests/smoke.lua
 end
 
 -- The index of the Setup named `name` (names are unique per character).
@@ -440,11 +291,33 @@ local function moveSetup(name, gap)
   local edited = setups()[Tab.Selected()]
   local from = setupIndex(name)
   if not (from and ns.App.MoveSetupTo(from, gap)) then return false end
-  if selected and edited then select(setupIndex(edited.name)) end
+  if selected and edited then selected = setupIndex(edited.name) end
+  Tab.Refresh()
   return true
 end
 
+-- What the Bar shows: Automatic (nil), one Setup always (its name), or everything in the bags.
+local function showOnBar(name)
+  if ns.App.BagMode() then ns.App.SetSetting("bags", false) end
+  onBags = false
+  ns.App.Pin(name)
+  Tab.Refresh()
+end
+
+local function showBagsOnBar()
+  Tab.Dismiss()
+  onBags, adding = true, nil
+  ns.App.SetSetting("bags", true)
+  Tab.Refresh()
+end
+
 local startRename -- defined with the list of Setups
+
+local function duplicate(name)
+  local k = setupIndex(name)
+  local new = k and ns.App.NewSetup(k)
+  if new then select(new) end
+end
 
 -- The menu of a Setup (right-click). It goes by the name: the list may have
 -- changed by the time an entry is clicked.
@@ -457,23 +330,15 @@ local function setupMenu(owner, name)
   local movable = #setups() - 1
   MenuUtil.CreateContextMenu(owner, function(_, root)
     root:CreateTitle(name)
-    root:CreateButton(ns.App.Pinned() == name and "Unpin" or "Pin to the Bar", function()
-      if not setupIndex(name) then return end
-      ns.App.Pin(ns.App.Pinned() ~= name and name or nil)
-    end)
+    if ns.App.Pinned() == name then root:CreateButton("Automatic again", function() showOnBar(nil) end)
+    else root:CreateButton("Always show it", function() if setupIndex(name) then showOnBar(name) end end) end
     root:CreateButton("Rename", function()
       local k = setupIndex(name)
       if not k then return end
       select(k)
       startRename()
     end)
-    if #setups() < ns.Snacks.MAX_SETUPS then
-      root:CreateButton("Duplicate", function()
-        local k = setupIndex(name)
-        local new = k and ns.App.NewSetup(k)
-        if new then select(new) end
-      end)
-    end
+    if #setups() < ns.Snacks.MAX_SETUPS then root:CreateButton("Duplicate", function() duplicate(name) end) end
     if not s.default then
       if i > 1 then root:CreateButton("Move to top", function() moveSetup(name, 0) end) end
       if i < movable then root:CreateButton("Move to bottom", function() moveSetup(name, movable) end) end
@@ -482,8 +347,60 @@ local function setupMenu(owner, name)
   end)
 end
 
--- The menu of a Snack of the Setup being edited (right-click).
-local function snackMenu(owner, itemID)
+-- Several Bars: a menu entry to move the Snack of the Setup index() to another.
+function Tab.BarMenu(root, itemID, index)
+  if ns.App.Bars(Tab.Selected()) < 2 then return end
+  local on = root:CreateButton("Move to Bar")
+  for n = 1, ns.App.Bars(Tab.Selected()) do
+    local function isOn() return index() ~= nil and ns.App.BarOf(itemID, index()) == n end
+    local function set() if index() then ns.App.SetBarOf(itemID, n, index()) end end
+    local text = ns.App.BarName(n, Tab.Selected()) .. (not isOn() and ns.App.BarFull(n, Tab.Selected()) and " (full)" or "")
+    if on.CreateRadio then on:CreateRadio(text, isOn, set)
+    else on:CreateButton(text .. (isOn() and " (now)" or ""), set) end
+  end
+end
+
+-- "<text>" with the other Setups below it in a menu; copy(k) for the one chosen, or
+-- below it what more(node, k) adds.
+function Tab.CopyMenu(root, text, copy, more)
+  if #setups() < 2 then return end
+  local to = root:CreateButton(text)
+  for k, s in ipairs(setups()) do
+    if k ~= Tab.Selected() then
+      local function index() return setupIndex(s.name) end
+      local node = to:CreateButton(s.name, not (more and more(k)) and function() if index() then copy(index()) end end or nil)
+      if more and more(k) then more(k, node, index) end
+    end
+  end
+end
+
+-- The menu of Bar n of the Setup being edited.
+function Tab.BarRowMenu(owner, n)
+  if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+  local edited, bars = setups()[Tab.Selected()].name, ns.App.Bars(Tab.Selected())
+  -- The Bar the menu was opened for, while it is still there.
+  local function from()
+    local i = setupIndex(edited)
+    return i and ns.App.Bars(i) == bars and i or nil
+  end
+  MenuUtil.CreateContextMenu(owner, function(_, root)
+    root:CreateTitle(ns.App.BarName(n, Tab.Selected()))
+    root:CreateButton("Rename", function() if from() == Tab.Selected() then Tab.StartBarName(n) end end)
+    root:CreateButton("Settings", function() if from() == Tab.Selected() and not Tab.SettingOpen(n) then Tab.ToggleSetting(n) end end)
+    Tab.CopyMenu(root, "Copy Bar to", function(to) if from() then ns.App.CopyBar(n, from(), to) end end, function(k, node, index)
+      if not node then return ns.App.CopyReplaces(k) end
+      for into = 1, ns.App.Bars(k) do -- four Bars with Snacks: one has to go
+        node:CreateButton("In place of " .. ns.App.BarName(into, k), function()
+          if from() and index() then ns.App.CopyBar(n, from(), index(), into) end
+        end)
+      end
+    end)
+    if bars > 1 then root:CreateButton("Remove", function() if from() == Tab.Selected() then Tab.AskRemoveBar(n) end end) end
+  end)
+end
+
+-- The menu of a Snack of the Setup being edited (More... in its details).
+function Tab.SnackMenu(owner, itemID, details)
   if not (itemID and MenuUtil and MenuUtil.CreateContextMenu) then return end
   local edited = setups()[Tab.Selected()]
   local list = ns.App.List(Tab.Selected())
@@ -494,6 +411,8 @@ local function snackMenu(owner, itemID)
   local function index() return setupIndex(edited.name) end
   MenuUtil.CreateContextMenu(owner, function(_, root)
     root:CreateTitle(ns.App.Item(itemID).name or ("item " .. itemID))
+    if details then root:CreateButton("Details", details) end
+    Tab.BarMenu(root, itemID, index)
     if at > 1 then
       root:CreateButton("Move to top", function() if index() then ns.App.MoveTo(itemID, 0, index()) end end)
     end
@@ -517,90 +436,103 @@ local function snackMenu(owner, itemID)
   end)
 end
 
+-- The menu of an item of Everything in my bags.
+function Tab.BagMenu(owner, itemID)
+  if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+  local hidden = ns.App.IsCrossedOut(itemID)
+  MenuUtil.CreateContextMenu(owner, function(_, root)
+    root:CreateTitle(ns.App.Item(itemID).name or ("item " .. itemID))
+    root:CreateButton(hidden and "Show" or "Hide", function()
+      if ns.App.IsCrossedOut(itemID) == hidden then ns.App.ToggleCrossedOut(itemID) end
+    end)
+    local to = root:CreateButton("Copy to")
+    for _, s in ipairs(setups()) do
+      to:CreateButton(s.name, function()
+        local k = setupIndex(s.name)
+        if k then ns.App.Add(itemID, k) end
+      end)
+    end
+  end)
+end
+
 -- Setups: the list on the left -------------------------------------------------------------
 
-local leftCol, detail
-local leftW = 264
-local LIST_Y = 130 -- where the Setup rows start in the left column
-local modeAuto, modePin, modeText, legend
-local setupRows, leftButtons = {}, {}
+local leftCol, detail, bagsPane
+local barButton, barMenu, newButton, bagsRow
+local setupRows = {}
 local lastRowClick = {} -- { index, at }: for the double click that renames
+local ROWS_Y, ROW_H = 80, 28 -- where the Setups start in the left column, and how high each is
 
 function startRename()
+  if mode ~= "snacks" or onBags then
+    onBags = false
+    setMode("snacks")
+  end
   renameBox:SetText(setups()[Tab.Selected()].name)
   renameBox:Show()
   renameBox:SetFocus()
 end
 
--- Presets: a menu of class > spec > Raid / Dungeon (MenuUtil); picking one
--- starts a new Setup with that list. Without MenuUtil, /snack preset says how.
-local function presetMenu(owner)
-  local Presets = ns.Presets
-  local function apply(p, kind)
-    local i = ns.App.ApplyPreset(p, kind)
-    if i then select(i) end
+-- The menu of what the Bar shows.
+local function openBarMenu()
+  if barMenu:IsShown() then return barMenu:Close() end
+  local bags, pinned = ns.App.BagMode(), ns.App.Pinned()
+  local items = { { text = "Automatic, by Conditions", active = not bags and not pinned, onClick = function() showOnBar(nil) end } }
+  for _, s in ipairs(setups()) do
+    items[#items + 1] = { text = "Always " .. s.name, active = not bags and pinned == s.name, onClick = function() showOnBar(s.name) end }
   end
-  if not (MenuUtil and MenuUtil.CreateContextMenu) then
-    ns.App.Print("/snack preset <class> <spec> [dungeon], e.g. /snack preset shaman enhancement")
-    return
-  end
-  MenuUtil.CreateContextMenu(owner, function(_, root)
-    root:CreateTitle("New Setup from a Preset")
-    for _, class in ipairs(Presets.Classes(ns.App.PlayerClass())) do
-      local classMenu = root:CreateButton(Presets.CLASS_NAMES[class])
-      for _, p in ipairs(Presets.ForClass(class)) do
-        if p.dungeon then
-          local specMenu = classMenu:CreateButton(p.spec)
-          specMenu:CreateButton("Raid", function() apply(p, "raid") end)
-          specMenu:CreateButton("Dungeon (cheap)", function() apply(p, "dungeon") end)
-        else
-          classMenu:CreateButton(p.spec, function() apply(p, "raid") end)
-        end
-      end
-    end
-  end)
+  items[#items + 1] = { text = "Everything in my bags", active = bags, onClick = showBagsOnBar }
+  barMenu:Open(barButton, items, LEFT_W + 20)
 end
 
--- When a Setup shows, in a few words (for its row in the list).
+-- When a Setup shows, in a few words.
 local function ruleOf(s)
-  if s.default then return "when no other Setup shows" end
-  local rule = Conditions.Summary(s.conditions)
-  return rule or (RED .. "no Conditions: never shows|r")
+  if s.default then return "when no other Setup does" end
+  return Conditions.Summary(s.conditions)
 end
 
-local function createSetupRow(i)
+-- One entry of the left column.
+local function createEntry()
   local row = CreateFrame("Button", nil, leftCol)
-  row.setupIndex = i
+  row:SetSize(LEFT_W - 17, ROW_H - 2)
   row.sel = Style.Fill(row, SELECTED)
-  row.bar = Style.Rect(row, C.accent, "OVERLAY") -- the edge of the row being edited
+  row.bar = Style.Rect(row, C.accent, "OVERLAY") -- the edge of the entry shown
   row.bar:SetPoint("TOPLEFT")
   row.bar:SetPoint("BOTTOMLEFT")
   row.bar:SetWidth(3)
   Style.Highlight(row, 0.08)
-  row.rank = Style.Text(row, "GameFontDisableSmall", C.faint)
-  row.rank:SetPoint("TOPLEFT", 10, -4)
   row.title = Style.Text(row, "GameFontHighlightSmall", C.text)
-  row.title:SetPoint("TOPLEFT", 26, -3)
-  row.title:SetPoint("TOPRIGHT", -62, -3)
+  row.title:SetPoint("LEFT", 12, 0)
+  row.title:SetPoint("RIGHT", -22, 0)
   row.title:SetJustifyH("LEFT")
   row.title:SetWordWrap(false)
-  row.rule = Style.Text(row, "GameFontDisableSmall", C.faint)
-  row.rule:SetPoint("TOPLEFT", 26, -15)
-  row.rule:SetPoint("TOPRIGHT", -6, -15)
-  row.rule:SetJustifyH("LEFT")
-  row.rule:SetWordWrap(false)
-  -- The Setup the Bar shows now: a tag, apart from the highlight of the row being edited.
-  row.tag = CreateFrame("Frame", nil, row)
-  row.tag:SetSize(52, 13)
-  row.tag:SetPoint("TOPRIGHT", -5, -3)
-  Style.Fill(row.tag, { C.accent[1], C.accent[2], C.accent[3], 0.2 })
-  row.tag.text = Style.Text(row.tag, "GameFontDisableSmall", C.accent)
-  row.tag.text:SetPoint("CENTER")
+  row.dot = Style.Rect(row, C.accent, "OVERLAY") -- on the Bar now
+  row.dot:SetSize(6, 6)
+  row.dot:SetPoint("RIGHT", -8, 0)
+  row.never = Style.Text(row, "GameFontHighlightSmall", C.empty)
+  row.never:SetPoint("RIGHT", -8, 0)
+  row.never:SetText("!")
+  row.never:Hide()
+  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  function row.Paint(self, shown, onBar)
+    self.sel:SetShown(shown)
+    self.bar:SetShown(shown)
+    self.dot:SetShown(onBar)
+    local color = shown and C.text or QUIET
+    self.title:SetTextColor(color[1], color[2], color[3])
+  end
+  return row
+end
+
+local function createSetupRow(i)
+  local row = createEntry()
+  row.setupIndex = i
+  row:SetPoint("TOPLEFT", 8, -(ROWS_Y + (i - 1) * ROW_H))
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   row:SetScript("OnClick", function(self, button)
     if button == "RightButton" then return setupMenu(self, self.setupName) end
     local now = GetTime()
-    if Tab.Selected() == i and lastRowClick.index == i and now - lastRowClick.at < 0.4 then
+    if not onBags and Tab.Selected() == i and lastRowClick.index == i and now - lastRowClick.at < 0.4 then
       lastRowClick.index = nil
       startRename()
       return
@@ -611,15 +543,16 @@ local function createSetupRow(i)
   row:SetScript("OnEnter", function(self)
     local s = setups()[i]
     if not s or drag then return end
+    local rule = ruleOf(s)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(s.name, 1, 1, 1)
-    GameTooltip:AddLine("Shows " .. (s.default and "" or "when: ") .. ruleOf(s), 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Click: edit it on the right. Double-click: rename.", C.accent[1], C.accent[2], C.accent[3])
-    GameTooltip:AddLine((s.default and "" or "Drag: change its priority. ") .. "Right-click: menu.",
-      C.accent[1], C.accent[2], C.accent[3])
+    GameTooltip:AddLine(s.default and "Shows when no other Setup does." or rule and ("Shows when: " .. rule)
+      or (RED .. "Never shows by itself: it has no Conditions.|r"), 0.7, 0.7, 0.7, true)
+    if self.dot:IsShown() then GameTooltip:AddLine("On the Bar now.", C.accent[1], C.accent[2], C.accent[3]) end
+    GameTooltip:AddLine("Double-click: rename. " .. (s.default and "" or "Drag: change its place, the first that fits shows. ") .. "Right-click: menu.",
+      0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
-  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
   draggable(row, "setups")
   setupRows[i] = row
 end
@@ -628,119 +561,94 @@ local function createLeft()
   leftCol = CreateFrame("Frame", nil, views.setups)
   leftCol:SetPoint("TOPLEFT")
   leftCol:SetPoint("BOTTOMLEFT")
+  leftCol:SetWidth(LEFT_W)
   Style.Fill(leftCol, C.bg)
   local edge = Style.Rect(leftCol, C.line, "BORDER")
   edge:SetPoint("TOPRIGHT")
   edge:SetPoint("BOTTOMRIGHT")
   edge:SetWidth(1)
 
-  -- Automatic or Pinned: which Setup the Bar shows.
-  heading(leftCol, "WHICH SETUP THE BAR SHOWS", 12, 12)
-  modeAuto = Style.Button(leftCol, "Automatic", 118, 22, function() ns.App.Pin(nil) end)
-  modeAuto:SetPoint("TOPLEFT", 12, -30)
-  tooltip(modeAuto, "Automatic", "The Conditions choose the Setup (/snack use auto).")
-  modePin = Style.Button(leftCol, "Pinned", 118, 22, function()
-    local s = setups()[Tab.Selected()]
-    if s then ns.App.Pin(s.name) end
-  end)
-  modePin:SetPoint("LEFT", modeAuto, "RIGHT", 4, 0)
-  tooltip(modePin, "Pin the Setup you edit", "The highlighted Setup stays on the Bar whatever the Conditions say,"
-    .. " until you choose Automatic again (/snack use <name>).")
-  modeText = paragraph(leftCol, "GameFontHighlightSmall", C.dim)
-  modeText:SetPoint("TOPLEFT", 12, -58)
-  local rule = Style.Rect(leftCol, C.line, "BORDER")
-  rule:SetPoint("TOPLEFT", 12, -104)
-  rule:SetPoint("TOPRIGHT", -12, -104)
-  rule:SetHeight(1)
+  local function label(text, y)
+    local l = Style.Text(leftCol, "GameFontHighlightSmall", C.dim)
+    l:SetPoint("TOPLEFT", 11, -y)
+    l:SetText(text)
+  end
+  label("The Bar shows", 12)
+  barButton = Style.Button(leftCol, "", LEFT_W - 21, 24, openBarMenu)
+  barButton:SetPoint("TOPLEFT", 10, -28)
+  barButton.label:ClearAllPoints()
+  barButton.label:SetPoint("LEFT", 8, 0)
+  barButton.label:SetPoint("RIGHT", -20, 0)
+  barButton.label:SetJustifyH("LEFT")
+  barButton.label:SetWordWrap(false)
+  local arrow = Style.Text(barButton, "GameFontHighlightSmall", C.accent)
+  arrow:SetPoint("RIGHT", -8, 0)
+  arrow:SetText("v")
+  tooltip(barButton, "What the Bar shows", "Automatic: the first Setup below whose Conditions all hold, else the Default. Always: that Setup,"
+    .. " whatever its Conditions say. Everything in my bags: every consumable you carry; your Setups are kept and rest meanwhile.")
+  Tab.barButton = barButton -- for tests/smoke.lua
 
-  heading(leftCol, "SETUPS", 12, 112)
-  local order = Style.Text(leftCol, "GameFontDisableSmall", C.faint)
-  order:SetPoint("TOPRIGHT", -12, -112)
-  order:SetText("highest priority first")
+  label("Setups", 63)
   for i = 1, ns.Snacks.MAX_SETUPS do createSetupRow(i) end
   lists.setups = {
-    rows = setupRows,
-    step = 30,
-    count = function() return #setups() - 1 end, -- the Default stays last
     key = function(row) if row.setupName and not row.isDefault then return row.setupName end end,
+    -- Beside the list, or more than a row above or below it, there is no place.
+    aim = function()
+      local first, count = setupRows[1], #setups() - 1 -- the Default stays last
+      local x, y = mouseIn(first)
+      if not x or x < 0 or x > first:GetWidth() or y < -ROW_H or y > (count + 1) * ROW_H then return nil end
+      local gap = clamp(math.floor(y / ROW_H + 0.5), 0, count)
+      showDropLine(first, 0, gap * ROW_H - 1, first:GetWidth(), 2)
+      return gap
+    end,
     move = moveSetup,
   }
 
-  local function button(key, label, w, onClick, line, noteText)
-    local b = Style.Button(leftCol, label, w, 22, onClick)
-    tooltip(b, line, noteText)
-    leftButtons[key] = b
-    return b
-  end
-  button("new", "New", 44, function()
-    local i = ns.App.NewSetup(Tab.Selected())
-    if i then select(i) end
-  end, "New Setup", "Starts with the Snacks of the Setup you edit, on top of the priority. Give it Conditions"
-    .. " or pin it to make it show.")
-  button("presets", "Presets", 58, function(self) presetMenu(self) end, "New Setup from a Preset",
-    "Optional: a ready list of consumables per class and spec, from " .. ns.Presets.SOURCE
-      .. ". It starts a new Setup you can trim; give it Conditions or pin it to show it.")
-  button("up", "Up", 36, function()
-    local i = Tab.Selected()
-    if ns.App.MoveSetup(i, -1) then select(i - 1) end
-  end, "Higher priority", "When the Conditions of several Setups hold, the highest one shows. Or drag the Setup.")
-  button("down", "Down", 46, function()
-    local i = Tab.Selected()
-    if ns.App.MoveSetup(i, 1) then select(i + 1) end
-  end, "Lower priority", "The Default Setup always stays last.")
-  legend = paragraph(leftCol)
-  legend:SetText("Highlighted: the Setup you edit on the right. ON BAR or PINNED: the Setup the Bar shows now.")
+  bagsRow = createEntry()
+  bagsRow.title:SetText("Everything in my bags")
+  bagsRow:SetScript("OnClick", function()
+    Tab.Dismiss()
+    onBags, adding = true, nil
+    Tab.Refresh()
+  end)
+  tooltip(bagsRow, "Everything in my bags", "What the Bar shows when you choose this under The Bar shows. Here you say what it leaves out.")
+  newButton = Style.Button(leftCol, "+ New Setup", LEFT_W - 21, 22, function(self)
+    Tab.OpenNew(LEFT_W + 8, self.top - 60, H - HEAD_H)
+  end)
+  tooltip(newButton, "New Setup", "Choose its name, the Snacks it starts with (a copy, none or a ready list for a class) and the Setup whose Bars it copies.")
 end
 
-local function showSetups()
+local function showLeft()
   local list, edit, active, pinned = setups(), Tab.Selected(), ns.App.active, ns.App.Pinned()
   local resting = ns.App.BagMode()
   for i, row in ipairs(setupRows) do
     local s = list[i]
     row:SetShown(s ~= nil)
     if s then
-      local editing = i == edit
       row.setupName, row.isDefault = s.name, s.default
-      row.rank:SetText(s.default and "" or tostring(i))
       row.title:SetText(s.name)
-      local color = editing and C.text or QUIET
-      row.title:SetTextColor(color[1], color[2], color[3])
-      row.rule:SetText(ruleOf(s))
-      row.sel:SetShown(editing)
-      row.bar:SetShown(editing)
-      row.tag:SetShown(i == active and not resting)
+      row:Paint(i == edit and not onBags, i == active and not resting)
+      row.never:SetShown(not ruleOf(s) and not row.dot:IsShown())
       row:SetAlpha(dragged("setups", s.name) and 0.25 or resting and 0.6 or 1)
-      row.tag.text:SetText(pinned == s.name and "PINNED" or "ON BAR")
     end
   end
-  setChosen(modeAuto, not pinned)
-  setChosen(modePin, pinned ~= nil)
-  if resting then
-    modeText:SetText("|cff2ec4b6Your Setups rest:|r Everything in my bags is on. Switch it off (top right) and they"
-      .. " choose the Bar again.")
-  elseif pinned then
-    modeText:SetText("|cff2ec4b6" .. pinned .. "|r is pinned: it stays on the Bar whatever the Conditions say."
-      .. " Choose Automatic to let them decide again.")
-  else
-    modeText:SetText("The Bar shows the first Setup in this list whose Conditions all hold. Default comes last:"
-      .. " it shows when no other does.")
-  end
-  local s = list[edit]
-  leftButtons.new:SetShown(#list < ns.Snacks.MAX_SETUPS)
-  leftButtons.presets:SetShown(#list < ns.Snacks.MAX_SETUPS)
-  leftButtons.up:SetShown(not s.default and edit > 1)
-  leftButtons.down:SetShown(not s.default and list[edit + 1] ~= nil and not list[edit + 1].default)
+  local y = ROWS_Y + #list * ROW_H + 8
+  bagsRow:ClearAllPoints()
+  bagsRow:SetPoint("TOPLEFT", 8, -y)
+  bagsRow:Paint(onBags, resting)
+  newButton:ClearAllPoints()
+  newButton:SetPoint("TOPLEFT", 10, -(y + ROW_H + 8))
+  newButton.top = y + ROW_H + 8
+  newButton:SetShown(#list < ns.Snacks.MAX_SETUPS)
+  local now = list[active] and list[active].name or "?"
+  barButton.label:SetText(resting and "Everything in my bags" or pinned and ("Always " .. pinned) or ("Automatic: " .. now))
 end
 
--- Setups: the Setup being edited (right) ------------------------------------------------------
+-- Setups: the Setup shown on the right --------------------------------------------------------
 
-local setupName, setupState
-local headButtons = {} -- pin, rename, delete
-local pane = "items" -- on a narrow page: "items" (Snacks), "rules" (Conditions) or "worth"
-local wide = false -- two panes side by side: the Snacks, and Conditions or Worth
-local triple = false -- a very wide page: the Snacks, Worth and Conditions, all three
-local paneButtons, paneRule = {}, nil
-local itemsPane, rulesPane, worthPane
+local setupName, setupRule
+local headButtons = {} -- rename, duplicate, delete, worth, change, done
+local snacksPane, rulesPane, worthPane
 
 -- Money with its g / s / c in coin colours, as on the Shopping page.
 local function money(copper) return Style.Coins(ns.Shopping.Money(copper)) end
@@ -760,9 +668,10 @@ end
 
 local function createDetail()
   detail = CreateFrame("Frame", nil, views.setups)
+  detail:SetPoint("TOPLEFT", LEFT_W, 0)
+  detail:SetPoint("BOTTOMRIGHT")
   setupName = Style.Text(detail, "GameFontNormalLarge", C.text)
   setupName:SetPoint("TOPLEFT", PAD, -13)
-  setupName:SetPoint("TOPRIGHT", -PAD - 236, -13)
   setupName:SetJustifyH("LEFT")
   setupName:SetWordWrap(false)
 
@@ -794,239 +703,718 @@ local function createDetail()
   end)
 
   local function button(key, label, w, onClick, line, noteText)
-    local b = Style.Button(detail, label, w, 22, onClick)
+    local b = Style.Button(detail, label, w, 20, onClick)
     b.w = w
-    tooltip(b, line, noteText)
+    if line then tooltip(b, line, noteText) end
     headButtons[key] = b
+    return b
   end
-  button("pin", "Pin to the Bar", 96, function()
-    local s = setups()[Tab.Selected()]
-    if ns.App.Pinned() == s.name then ns.App.Pin(nil) else ns.App.Pin(s.name) end
-  end, "Pin / Unpin", "A pinned Setup shows whatever its Conditions say, until unpinned (/snack use auto).")
-  button("rename", "Rename", 58, startRename, "Rename this Setup", "Or double-click it in the list.")
-  button("delete", "Delete", 54, function() Tab.AskDelete(Tab.Selected()) end,
-    "Delete this Setup", "Asks first. The Default Setup cannot be deleted.")
+  button("rename", "Rename", 58, function() startRename() end, "Rename this Setup", "Or double-click it in the list.")
+  button("duplicate", "Duplicate", 66, function() duplicate(setups()[Tab.Selected()].name) end, "Duplicate this Setup",
+    "A new Setup with the same Snacks. Give it Conditions of its own.")
+  button("delete", "Delete", 52, function() Tab.AskDelete(Tab.Selected()) end, "Delete this Setup",
+    "Asks first. The Default Setup cannot be deleted.")
   headButtons.delete.label:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  button("change", "Conditions", 76, function() setMode("rules") end, "When this Setup shows",
+    "Instance type, group, resting, equipment set, place."):SetPoint("TOPRIGHT", -PAD, -40)
+  button("done", "Done", 60, function() setMode("snacks") end):SetPoint("TOPRIGHT", -PAD, -12)
 
-  setupState = Style.Text(detail, "GameFontHighlightSmall", C.dim)
-  setupState:SetPoint("TOPLEFT", PAD, -40)
-  setupState:SetPoint("TOPRIGHT", -PAD, -40)
-  setupState:SetJustifyH("LEFT")
-  setupState:SetWordWrap(false)
-
-  -- Placed by the layout: Worth is as wide as its label, which names the cost.
-  for _, p in ipairs({ { "items", "Snacks", 80 }, { "rules", "Conditions", 96 }, { "worth", "Worth", 70 } }) do
-    local b = Style.ViewButton(detail, p[2], p[3], 22)
-    b.w = p[3]
-    b:SetScript("OnClick", function()
-      pane = p[1]
-      Tab.Refresh()
-    end)
-    paneButtons[p[1]] = b
-  end
-  tooltip(paneButtons.rules, "When this Setup shows", "Instance type, group, resting, equipment set, place.")
-  -- A right-click on Worth changes the sum it names: Full buffs or Per wipe (for the account).
-  paneButtons.worth:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  paneButtons.worth:SetScript("OnClick", function(self, button)
+  -- What full buffs cost, or a wipe: a right-click changes which (for the account),
+  -- a click opens the whole table, pointing at it shows it at once.
+  local worth = button("worth", "", 70, nil)
+  worth:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  worth:SetScript("OnClick", function(self, button)
     if button == "RightButton" then
       ns.App.SetSetting("worthShows", ns.App.Settings().worthShows == "wipe" and "full" or "wipe")
       if self:IsMouseOver() then Tab.WorthTip(self) end -- the refresh took the table away
       return
     end
-    pane = "worth"
-    Tab.Refresh()
+    setMode("worth")
   end)
-  -- Hovering Worth shows its table at once (Tab.WorthTip, built further down).
-  paneButtons.worth:SetScript("OnEnter", function(self) Tab.WorthTip(self) end)
-  paneButtons.worth:SetScript("OnLeave", function() Tab.WorthTip(nil) end)
-  paneRule = Style.Rect(detail, C.line, "BORDER")
-  paneRule:SetHeight(1)
+  worth:SetScript("OnEnter", function(self) Tab.WorthTip(self) end)
+  worth:SetScript("OnLeave", function() Tab.WorthTip(nil) end)
 
-  itemsPane = CreateFrame("Frame", nil, detail)
+  setupRule = Style.Text(detail, "GameFontHighlightSmall", C.dim)
+  setupRule:SetPoint("TOPLEFT", PAD, -44)
+  setupRule:SetJustifyH("LEFT")
+  setupRule:SetWordWrap(false)
+  local rule = Style.Rect(detail, C.line, "BORDER")
+  rule:SetPoint("TOPLEFT", PAD, -(PANE_Y - 9))
+  rule:SetPoint("TOPRIGHT", -PAD, -(PANE_Y - 9))
+  rule:SetHeight(1)
+
+  snacksPane = CreateFrame("Frame", nil, detail)
   rulesPane = CreateFrame("Frame", nil, detail)
   worthPane = CreateFrame("Frame", nil, detail)
+  snacksPane:SetPoint("TOPLEFT", PAD, -PANE_Y)
+  Tab.rulesEdge = Style.Rect(rulesPane, C.line, "BORDER") -- between the Bars and the Conditions beside them
+  Tab.rulesEdge:SetPoint("TOPLEFT", -Tab.BESIDE_GAP / 2, 0)
+  Tab.rulesEdge:SetPoint("BOTTOMLEFT", -Tab.BESIDE_GAP / 2, 0)
+  Tab.rulesEdge:SetWidth(1)
+  worthPane:SetPoint("TOPLEFT", PAD, -(PANE_Y - 16)) -- its lines leave room for a title
+end
+
+-- The name and the line below it end before the buttons.
+function Tab.FitHead()
+  local width = W - LEFT_W - PAD
+  setupName:SetWidth(math.max(60, width - (headButtons.taken or 0) - 4))
+  setupRule:SetWidth(width - PAD - (headButtons.change:IsShown() and 84 or 0))
 end
 
 local function showSetup()
-  local list, i = setups(), Tab.Selected()
-  local s = list[i]
-  setupName:SetText(s.name)
-  local pinned = ns.App.Pinned()
-  local state
-  if ns.App.BagMode() then state = "|cff2ec4b6Resting|r"
-  elseif i == ns.App.active then state = "|cff2ec4b6On the Bar now|r" .. (pinned == s.name and " (pinned)" or "")
-  else state = "Not on the Bar" end
-  local rule
-  if s.default then rule = "shows when no other Setup does"
-  else rule = Conditions.Summary(s.conditions)
-    rule = rule and ("shows when: " .. rule) or (RED .. "no Conditions: never shows|r") end
-  setupState:SetText(state .. " - " .. rule)
-  headButtons.pin.label:SetText(pinned == s.name and "Unpin" or "Pin to the Bar")
-  headButtons.delete:SetShown(not s.default)
-  -- From the right edge: Delete, Rename, Pin (those shown).
-  local x = -PAD
-  for _, key in ipairs({ "delete", "rename", "pin" }) do
-    local b = headButtons[key]
-    if b:IsShown() then
-      b:ClearAllPoints()
-      b:SetPoint("TOPRIGHT", x, -11)
-      x = x - b.w - 4
+  local i = Tab.Selected()
+  local s = setups()[i]
+  if (s.default or Tab.beside) and mode == "rules" then mode = "snacks" end
+  local home = mode == "snacks"
+  setupName:SetText(mode == "rules" and ("When " .. s.name .. " shows") or mode == "worth" and ("What " .. s.name .. " is worth") or s.name)
+
+  local rule = ruleOf(s)
+  local text
+  if mode == "rules" then text = "Every row that is not on Ignore must hold. Of several Setups that fit, the one higher in the list shows."
+  elseif mode == "worth" then text = "Right-click the sum on the Setup to name " .. (ns.App.Settings().worthShows == "wipe" and "full buffs" or "a wipe") .. " there instead."
+  else
+    text = s.default and "Shows when no other Setup does." or rule and ("Shows when: " .. rule) or (RED .. "Never shows by itself: it has no Conditions yet.|r")
+    if ns.App.BagMode() then text = "|cff2ec4b6Resting|r, as the Bar shows everything in your bags. " .. text
+    elseif ns.App.Pinned() == s.name then
+      text = "|cff2ec4b6Always on the Bar|r, whatever its Conditions say." .. (rule and not s.default and (" Else when: " .. rule) or "")
     end
   end
-  -- The Worth button names what full buffs cost, or a wipe (a right-click changes it): "Worth 2g 39s".
+  setupRule:SetText(text)
+
+  -- The sum on the button: "Full buffs 2g 39s".
   local worth = ns.App.Worth(i)
-  local sum = ns.App.Settings().worthShows == "wipe" and worth.wipe or worth.full
+  local wipe = ns.App.Settings().worthShows == "wipe"
+  local sum = wipe and worth.wipe or worth.full
   local cost = sum.count > 0 and sum.unpriced < sum.count and ("  |cffffffff" .. coarse(sum.cost):gsub("|r", "|r|cffffffff") .. "|r") or ""
-  paneButtons.worth.label:SetText("Worth" .. cost)
-  paneButtons.worth.w = math.max(70, math.floor((paneButtons.worth.label:GetStringWidth() or 60) + 0.5) + 28)
-  paneButtons.worth:SetWidth(paneButtons.worth.w)
-  -- Side by side the Snacks always show; the buttons choose what is beside them.
-  -- With all three there is nothing to choose.
-  local right = (pane == "worth") and "worth" or (wide or pane == "rules") and "rules" or nil
-  local x = wide and paneButtons.rules.x or PAD
-  for _, key in ipairs({ "items", "rules", "worth" }) do
-    local b = paneButtons[key]
-    b:SetShown(not triple and not (wide and key == "items"))
-    b:SetActive(wide and key == right or not wide and key == pane)
-    if b:IsShown() then
-      b:ClearAllPoints()
-      b:SetPoint("TOPLEFT", x, -62)
-      x = x + b.w + 4
+  local b = headButtons.worth
+  b.label:SetText((wipe and "Per wipe" or "Full buffs") .. cost)
+  b.w = math.max(70, math.floor((b.label:GetStringWidth() or 60) + 0.5) + 20)
+  b:SetWidth(b.w)
+  headButtons.worth:SetShown(home)
+  headButtons.rename:SetShown(home)
+  headButtons.duplicate:SetShown(home and #setups() < ns.Snacks.MAX_SETUPS)
+  headButtons.delete:SetShown(home and not s.default)
+  headButtons.change:SetShown(home and not s.default and not Tab.beside)
+  headButtons.done:SetShown(not home)
+  -- From the right edge, those shown.
+  local x = home and PAD or PAD + 68
+  for _, key in ipairs({ "delete", "duplicate", "rename", "worth" }) do
+    local button = headButtons[key]
+    if button:IsShown() then
+      button:ClearAllPoints()
+      button:SetPoint("TOPRIGHT", -x, -12)
+      x = x + button.w + 4
     end
   end
-  itemsPane:SetShown(wide or pane == "items")
-  rulesPane:SetShown(triple or right == "rules")
-  worthPane:SetShown(triple or right == "worth")
+  headButtons.taken = x
+  Tab.FitHead()
+  snacksPane:SetShown(home)
+  rulesPane:SetShown(mode == "rules" or home and Tab.beside and not s.default)
+  worthPane:SetShown(mode == "worth")
 end
 
--- Snacks of the Setup ----------------------------------------------------------------------
+-- The Snacks of the Setup, a row of icons for each Bar --------------------------------------
 
-local rows = {}
-local listCount, emptyText
-local sortKind, sortName
-local ROW_BUTTONS = 124 -- what the buttons of a Snack row take on its right
+local TILE, GAP, LINE = 40, 6, 12 -- an icon, the room between two, icons in a line (as on the Bar)
+local STEP = TILE + GAP
+-- The box of a Bar: from the pane's left edge out, its icons from its own left
+-- and top edge, the room to the next box; `head` is the line above the first.
+local BOX = { x = -8, icons = 40, top = 5, gap = 6, head = 20 }
+Tab.BOX, Tab.TILE, Tab.TILE_GAP = BOX, TILE, GAP -- for UI/ReagentBar.lua
+-- The icons of the Bars as shown now: smaller when the page is too low for all boxes.
+BOX.size, BOX.step, BOX.least = TILE, STEP, 36 -- least: what a box needs for its name and its two buttons
+local CARD_W, CARD_H = 300, 98 -- the card with the details of a Snack
+local tiles, barRows = {}, {}
+local sortKind, sortName, addBar, info
+local showPicker -- defined with the picker
+local paneW, paneH = 594, 370
+-- The boxes of the Bars end after a line of icons and the + square. On a page with room
+-- for it the Conditions show beside them (Tab.beside), else in their place.
+Tab.SNACKS_W, Tab.BESIDE_GAP, Tab.BESIDE_MIN = 594, 32, 440
 
-local function createRow(i)
-  local row = CreateFrame("Frame", nil, itemsPane)
-  row.zebra = Style.Fill(row, { 1, 1, 1, 0.025 })
-  row.zebra:SetShown(i % 2 == 1)
-  row.icon = Style.Icon(row, 20)
-  row.icon:SetPoint("LEFT", 4, 0)
-  row.name = Style.Text(row, "GameFontHighlightSmall")
-  row.name:SetPoint("BOTTOMLEFT", row, "LEFT", 30, 1)
-  row.name:SetJustifyH("LEFT")
-  row.name:SetWordWrap(false)
-  row.state = Style.Text(row, "GameFontDisableSmall", C.dim)
-  row.state:SetPoint("TOPLEFT", row, "LEFT", 30, -1)
-  row.state:SetJustifyH("LEFT")
-  row.state:SetWordWrap(false)
-  -- What one use costs and what it gives, left of the buttons.
-  row.price = Style.Text(row, "GameFontHighlightSmall")
-  row.price:SetPoint("BOTTOMRIGHT", row, "RIGHT", -ROW_BUTTONS, 1)
-  row.price:SetJustifyH("RIGHT")
-  row.price:SetWordWrap(false)
-  row.gains = Style.Text(row, "GameFontDisableSmall", C.accent)
-  row.gains:SetPoint("TOPRIGHT", row, "RIGHT", -ROW_BUTTONS, -1)
-  row.gains:SetJustifyH("RIGHT")
-  row.gains:SetWordWrap(false)
-  row.remove = Style.Button(row, "x", 18, 16, function() ns.App.Remove(row.itemID, Tab.Selected()) end)
-  row.remove:SetPoint("RIGHT", -4, 0)
-  row.remove.label:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  tooltip(row.remove, "Remove from this Setup")
-  row.forget = Style.Button(row, "Forget", 48, 16, function() ns.App.Forget(row.itemID) end)
-  row.forget:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
-  tooltip(row.forget, "Forget its Buff", "SnackBar learns the Buff again the next time you use it; until then a"
-    .. " food it knows uses its built-in Buff.")
-  row.down = Style.Button(row, "v", 18, 16, function() ns.App.Move(row.itemID, 1, Tab.Selected()) end)
-  row.down:SetPoint("RIGHT", row.forget, "LEFT", -4, 0)
-  tooltip(row.down, "Move right / down on the Bar")
-  row.up = Style.Button(row, "^", 18, 16, function() ns.App.Move(row.itemID, -1, Tab.Selected()) end)
-  row.up:SetPoint("RIGHT", row.down, "LEFT", -2, 0)
-  tooltip(row.up, "Move left / up on the Bar")
-  -- Hovering the row shows the item's own tooltip (the buttons keep theirs).
+-- The Snacks of the Setup shown by the Bar they sit on.
+local function byBar()
+  local i, by = Tab.Selected(), {}
+  local barOf = ns.App.BarMap(i)
+  for n = 1, ns.App.Bars(i) do by[n] = {} end
+  local list = ns.App.List(i)
+  for _, id in ipairs(list) do
+    local ids = by[barOf(id)] or by[1]
+    ids[#ids + 1] = id
+  end
+  return by, list
+end
+
+-- Puts the Snack at a place { bar, gap }: `gap` Snacks of that Bar stand before it.
+local function moveSnack(id, place)
+  local i = Tab.Selected()
+  if place.new then -- let go of on the empty Bar at the end
+    local n = ns.App.AddBar(Tab.Selected())
+    return n ~= nil and ns.App.SetBarOf(id, n, i)
+  end
+  local by, list = byBar()
+  local ids = by[place.bar]
+  if not ids then return false end
+  if ns.App.BarOf(id, i) ~= place.bar and ns.App.BarFull(place.bar, i) then return ns.App.SetBarOf(id, place.bar, i) end -- says that it is full
+  local before = place.gap > 0 and ids[place.gap] or nil
+  local at -- how many of the whole Setup stand before it
+  for k, other in ipairs(list) do
+    if before and other == before then at = k elseif not before and other == ids[1] then at = k - 1 end
+  end
+  local moved = at ~= nil and ns.App.MoveTo(id, at, i)
+  return ns.App.SetBarOf(id, place.bar, i) or moved
+end
+
+-- Where the k-th place of a Bar is in its box: right, down.
+local function placeOf(k)
+  local line = math.floor((k - 1) / LINE)
+  return BOX.icons + (k - 1 - line * LINE) * BOX.step, BOX.top + line * BOX.step
+end
+
+-- The place under the mouse.
+local function aimSnack()
+  for n, row in ipairs(barRows) do
+    if row:IsShown() then
+      local x, y = mouseIn(row)
+      if x and x > 0 and x < row:GetWidth() and y > 0 and y < row:GetHeight() + BOX.gap / 2 then
+        local count = row.count
+        local line = clamp(math.floor((y - BOX.top) / BOX.step), 0, math.floor(count / LINE))
+        local col = clamp(math.floor((x - BOX.icons) / BOX.step + 0.5), 0, math.min(LINE, count - line * LINE))
+        local gap = line * LINE + col
+        if gap < count then showDropLine(row, BOX.icons + col * BOX.step - (BOX.step - BOX.size) / 2 - 1, BOX.top + line * BOX.step, 2, BOX.size) end
+        return { bar = n, gap = gap, last = gap == count }
+      end
+    end
+  end
+  if addBar:IsShown() then
+    local x, y = mouseIn(addBar)
+    if x and x > 0 and x < addBar:GetWidth() and y > 0 and y < addBar:GetHeight() then return { new = true } end
+  end
+end
+
+-- The + squares and the empty Bar at the end: lit while a Snack is dragged,
+-- most where it would go.
+paintPlus = function()
+  local dragging = drag ~= nil and drag.list == lists.items
+  local place = dragging and drag.place
+  for n, row in ipairs(barRows) do
+    local aimed = place and place.bar == n and place.last or not dragging and adding == n
+    local c = (aimed or dragging) and C.accent or C.track
+    row.plus.setBorder(c[1], c[2], c[3], 1)
+    row.plus.fill:SetAlpha(aimed and 0.4 or dragging and 0.15 or 0)
+  end
+  local c = dragging and C.accent or C.popupLine
+  for _, dash in ipairs(addBar.dashes) do dash:SetVertexColor(c[1], c[2], c[3], 1) end
+  addBar.fill:SetAlpha(place and place.new and 0.4 or 0)
+end
+
+-- Closes the picker and the card, when one is open: a click beside them.
+function Tab.ClosePopups()
+  if Tab.barNameBox then Tab.barNameBox:ClearFocus() end -- a name being typed counts
+  if Tab.CloseNew then Tab.CloseNew() end
+  if not (adding or picked or Tab.setting or Tab.reagentAdding) then return end
+  Tab.Dismiss()
+  adding, picked = nil, nil
+  Tab.Refresh()
+end
+
+-- Opens the picker for Bar n, or closes it there.
+local function toggleAdd(n)
+  if ns.Game.CursorItem() then return ns.App.Drop(n) end -- let go of with a click
+  Tab.Dismiss()
+  adding = adding ~= n and n or nil
+  picked = nil
+  Tab.Refresh()
+end
+
+-- The rows of the Bars take the mouse (a drop onto one counts), so what lies
+-- on them needs a higher level: at the same one the client may give the row
+-- the clicks.
+function Tab.Above(frame)
+  frame:SetFrameLevel((snacksPane:GetFrameLevel() or 0) + 4)
+  return frame
+end
+
+-- A popup on the page: above all the Bars hold.
+function Tab.Popup(frame)
+  frame:SetFrameLevel((snacksPane:GetFrameLevel() or 0) + 20)
+  Style.Fill(frame, C.panel)
+  Style.Border(frame, C.popupLine, "OVERLAY")
+  frame:EnableMouse(true)
+  frame:Hide()
+  return frame
+end
+
+-- A small button above the rows.
+function Tab.Small(parent, label, w, onClick, line, note)
+  local b = Tab.Above(Style.Button(parent, label, w, 16, onClick))
+  b.label:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  tooltip(b, line, note)
+  return b
+end
+
+-- The empty Bar below the others: a dashed outline, what a click does in words
+-- where the others have their name, and a grey + square. Dragged onto it, a Snack is the new
+-- Bar's first.
+function Tab.CreateGhost()
+  local b = Tab.Above(CreateFrame("Button", nil, snacksPane))
+  b:SetHeight(TILE + 2 * BOX.top)
+  b.fill = Style.Fill(b, C.accent)
+  b.fill:SetAlpha(0)
+  b.dashes = {}
+  b.slot = CreateFrame("Frame", nil, b)
+  b.slot:SetSize(TILE, TILE)
+  Style.Border(b.slot, C.track)
+  local sign = Style.Text(b.slot, "GameFontNormalLarge", C.faint)
+  sign:SetPoint("CENTER")
+  sign:SetText("+")
+  b.label = Style.Text(b, "GameFontHighlightSmall", C.accent)
+  b.label:SetPoint("LEFT", 8, 0)
+  b.slot:SetPoint("LEFT", b.label, "RIGHT", 10, 0)
+  Style.Highlight(b, 0.15)
+  local function add()
+    local n = ns.App.AddBar(Tab.Selected())
+    if n and ns.Game.CursorItem() then ns.App.Drop(n) end
+  end
+  b:SetScript("OnClick", add)
+  b:SetScript("OnReceiveDrag", add)
+  tooltip(b, "Add a Bar", "Click for one more Bar, or drop a Snack here to start it with that one."
+    .. " Move... at the top places each on its own.")
+  -- Lays the dashes along the edges of a width w. Those along the top and the bottom
+  -- stay where they are, so another width shows or hides some and cuts the last.
+  local function dash(point, x, y, w, h)
+    local t = Style.Rect(b, C.popupLine, "BORDER")
+    b.dashes[#b.dashes + 1] = t
+    t:SetPoint(point, x, y)
+    t:SetSize(w, h)
+    return t
+  end
+  for y = 0, b:GetHeight() - 1, 10 do
+    dash("TOPLEFT", 0, -y, 1, math.min(6, b:GetHeight() - y))
+    dash("TOPRIGHT", 0, -y, 1, math.min(6, b:GetHeight() - y))
+  end
+  local along, shown = {}, 0 -- the pairs above and below, and how many show
+  function b.Dash(w)
+    if b.dashed == w then return end
+    b.dashed = w
+    b:SetWidth(w)
+    local need = math.ceil(w / 10)
+    if along[shown] then for _, t in ipairs(along[shown]) do t:SetWidth(6) end end -- the one that was cut
+    for i = shown + 1, need do
+      along[i] = along[i] or { dash("TOPLEFT", (i - 1) * 10, 0, 6, 1), dash("BOTTOMLEFT", (i - 1) * 10, 0, 6, 1) }
+      for _, t in ipairs(along[i]) do t:Show() end
+    end
+    for i = need + 1, shown do for _, t in ipairs(along[i]) do t:Hide() end end
+    shown = need
+    for _, t in ipairs(along[need]) do t:SetWidth(math.min(6, w - (need - 1) * 10)) end
+  end
+  return b
+end
+
+-- Opens Bar n's own settings, or closes them there.
+-- On the page Everything in my bags they show in any case: n says which.
+function Tab.SettingOpen(n)
+  if onBags then return (Tab.bagShows or 1) == n end
+  return Tab.setting == n
+end
+
+function Tab.ToggleSetting(n)
+  if onBags then
+    Tab.ClosePopups()
+    Tab.bagShows = n ~= 1 and not Tab.SettingOpen(n) and n or nil
+    return Tab.Refresh()
+  end
+  local open = Tab.setting ~= n
+  Tab.Dismiss()
+  adding, picked = nil, nil
+  Tab.setting = open and n or nil
+  GameTooltip:Hide()
+  Tab.Refresh()
+end
+
+function Tab.IsDown(n) return ns.App.BarSettings(n, Tab.Selected()).orientation == "vertical" end
+
+-- Writes a Bar's name into its narrow column: smaller, down to three quarters,
+-- when a word of it is wider than the column.
+function Tab.FitName(text, name)
+  if text.fitted == name then return end
+  text.fitted = name
+  if text.SetTextScale and text.GetUnboundedStringWidth then
+    text:SetTextScale(1)
+    local widest = 0
+    for word in name:gmatch("%S+") do
+      text:SetText(word)
+      widest = math.max(widest, text:GetUnboundedStringWidth() or 0)
+    end
+    local room = BOX.icons - 10
+    if widest > room then text:SetTextScale(math.max(0.75, room / widest)) end
+  end
+  text:SetText(name)
+end
+
+-- The box a Bar's name is typed in, over the name: Enter or a click elsewhere
+-- keeps it (an empty one brings "Bar n" back), Escape the old one.
+function Tab.StartBarName(n)
+  Tab.ClosePopups()
+  local box = Tab.barNameBox
+  if not box then
+    box = CreateFrame("EditBox", nil, snacksPane)
+    Tab.barNameBox = box
+    box:SetSize(150, 24)
+    box:SetFrameLevel((snacksPane:GetFrameLevel() or 0) + 9) -- above the icons
+    Style.Fill(box, C.bg)
+    Style.Border(box, C.accent)
+    box:SetFontObject("GameFontHighlightSmall")
+    box:SetTextInsets(6, 6, 0, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(ns.Snacks.BAR_NAME_MAX)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function(self)
+      self.bar = nil
+      self:ClearFocus()
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+      local bar = self.bar
+      self.bar = nil
+      self:Hide()
+      if bar and self:GetText() ~= ns.App.BarTitle(bar, box.setup) then ns.App.NameBar(bar, self:GetText(), box.setup) end
+    end)
+  end
+  box:ClearAllPoints()
+  box:SetPoint("TOPLEFT", barRows[n], "TOPLEFT", 2, -(BOX.top + TILE / 2 - 12))
+  box:SetText(ns.App.BarTitle(n, Tab.Selected()))
+  box:Show()
+  box:SetFocus()
+  box:HighlightText()
+  box.bar, box.setup = n, Tab.Selected()
+end
+
+-- The box of a Bar with the place for its name.
+function Tab.CreateBox(pane)
+  local row = CreateFrame("Frame", nil, pane)
+  row:SetFrameLevel((pane:GetFrameLevel() or 0) + 1)
+  row.title = Style.Text(row, "GameFontHighlightSmall", C.dim)
+  row.title:SetPoint("LEFT", row, "TOPLEFT", 7, -(BOX.top + TILE / 2))
+  row.title:SetWidth(BOX.icons - 9)
+  row.title:SetJustifyH("LEFT")
+  -- A name takes up to three short lines; what is longer ends in dots.
+  row.title:SetWordWrap(true)
+  if row.title.SetNonSpaceWrap then row.title:SetNonSpaceWrap(true) end
+  if row.title.SetMaxLines then row.title:SetMaxLines(3) end
+  Style.Fill(row, C.bg) -- darker than the page
+  Style.Border(row, C.track)
   row:EnableMouse(true)
-  row:SetScript("OnEnter", function(self)
+  return row
+end
+
+-- The small button at the right of a box that opens the settings of Bar n; the little
+-- bar on it lies or stands as the Bar does (Paint).
+function Tab.SettingsButton(row, n, line, note)
+  local b = Tab.Small(row, "", 16, function() Tab.ToggleSetting(n) end, line, note)
+  b.turns = n
+  b.setBorder = Style.Border(b, C.line)
+  b.sign = Style.Rect(b, C.dim, "OVERLAY")
+  b.sign:SetPoint("CENTER")
+  function b.Paint(down)
+    b.sign:SetSize(down and 4 or 10, down and 10 or 4)
+    local edge = Tab.SettingOpen(n) and C.accent or C.line
+    b.setBorder(edge[1], edge[2], edge[3], 1)
+  end
+  return b
+end
+
+-- The cross over an icon that is hidden in Everything in my bags.
+function Tab.HiddenCross(art)
+  local cross = art:CreateTexture(nil, "OVERLAY")
+  cross:SetTexture("Interface\\RaidFrame\\ReadyCheck-NotReady")
+  cross:SetPoint("TOPLEFT", 5, -5)
+  cross:SetPoint("BOTTOMRIGHT", -5, 5)
+  cross:Hide()
+  return cross
+end
+
+local function createBarRow(n)
+  local row = Tab.CreateBox(snacksPane)
+  row.count = 0
+  local function take() ns.App.Drop(n) end
+  row:SetScript("OnReceiveDrag", take)
+  local function menu(self)
+    GameTooltip:Hide()
+    Tab.ClosePopups()
+    Tab.BarRowMenu(self, n)
+  end
+  row:SetScript("OnMouseUp", function(self, button)
+    if ns.Game.CursorItem() then take() elseif button == "RightButton" then menu(self) else Tab.ClosePopups() end
+  end)
+  row.name = Tab.Above(CreateFrame("Button", nil, row))
+  row.name:SetSize(BOX.icons - 4, TILE)
+  row.name:SetPoint("TOPLEFT", 2, -BOX.top)
+  row.name:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  row.name:SetScript("OnClick", function(self, button)
+    if ns.Game.CursorItem() then take() elseif button == "RightButton" then menu(self) else Tab.StartBarName(n) end
+  end)
+  row.name:SetScript("OnReceiveDrag", take)
+  Style.Highlight(row.name, 0.12)
+  tooltip(row.name, function() return ns.App.BarTitle(n, Tab.Selected()) end, function()
+    return (ns.App.BarFull(n, Tab.Selected()) and "Full: a Bar takes " .. ns.Snacks.MAX .. " Snacks. " or "") .. "Click to give this Bar a name. Right-click: menu, to copy it to another Setup for example."
+  end)
+  row.remove = Tab.Small(row, "x", 16, function() Tab.AskRemoveBar(n) end, function() return "Remove " .. ns.App.BarName(n, Tab.Selected()) end,
+    function() return "Its Snacks go to " .. (n == 1 and "the next Bar" or ns.App.BarName(1, Tab.Selected())) .. ". Asks first." end)
+  row.remove:SetPoint("TOPRIGHT", -4, -(BOX.top + 1))
+  row.turn = Tab.SettingsButton(row, n, function() return "Settings of " .. ns.App.BarName(n, Tab.Selected()) end,
+    function() return "Runs " .. (Tab.IsDown(n) and "down" or "across") .. " the screen. Click to change that, and to give this Bar its own size, look and warnings." end)
+  row.turn:SetPoint("TOPRIGHT", -4, -(BOX.top + TILE - 17))
+  local plus = Tab.Above(CreateFrame("Button", nil, row))
+  plus.plusOf = n
+  plus:SetSize(TILE, TILE)
+  plus.fill = Style.Fill(plus, C.accent)
+  plus.setBorder = Style.Border(plus, C.track)
+  Style.Highlight(plus, 0.2)
+  local sign = Style.Text(plus, "GameFontNormalLarge", C.accent)
+  sign:SetPoint("CENTER")
+  sign:SetText("+")
+  plus:SetScript("OnClick", function() toggleAdd(n) end)
+  plus:SetScript("OnReceiveDrag", take)
+  tooltip(plus, "Add a Snack", function() return "Click to choose one" .. (n > 1 and " for " .. ns.App.BarName(n, Tab.Selected()) or "") .. ". Or drop a Snack here from another place, or an item from your bags." end)
+  row.plus = plus
+  barRows[n] = row
+end
+
+-- The i-th icon (created on first use).
+local function tileAt(i)
+  local b = tiles[i]
+  if b then return b end
+  b = Tab.Above(CreateFrame("Button", nil, snacksPane))
+  b.snackTile = true
+  b:SetSize(TILE, TILE)
+  b.art = Style.Icon(b, TILE)
+  b.art:SetAllPoints()
+  b.count = Style.Text(b.art, "NumberFontNormalSmall", C.text, "OVERLAY")
+  b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+  b.ring = CreateFrame("Frame", nil, b)
+  b.ring:SetPoint("TOPLEFT", -2, 2)
+  b.ring:SetPoint("BOTTOMRIGHT", 2, -2)
+  Style.Border(b.ring, C.accent, "OVERLAY")
+  Style.Highlight(b, 0.2)
+  b:SetScript("OnClick", function(self)
+    if ns.Game.CursorItem() then return ns.App.Drop(self.barNumber) end
+    Tab.Dismiss()
+    picked = picked ~= self.itemID and self.itemID or nil
+    adding = nil
+    Tab.Refresh()
+  end)
+  b:SetScript("OnReceiveDrag", function(self) ns.App.Drop(self.barNumber) end)
+  b:SetScript("OnEnter", function(self)
     if self.itemID and not drag then
-      itemTooltip(self, "ANCHOR_RIGHT", self.itemID, "Drag: move it on the Bar. Right-click: menu.")
+      itemTooltip(self, "ANCHOR_RIGHT", self.itemID, "Click: details. Drag: move it. Right-click: menu.", Tab.StateOf(self.itemID))
     end
   end)
-  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  draggable(row, "items", function(self, button)
-    if button == "RightButton" then snackMenu(self, self.itemID) end
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  draggable(b, "items", function(self, button)
+    if button == "RightButton" and self.itemID and not drag then
+      local id = self.itemID
+      GameTooltip:Hide()
+      Tab.ClosePopups()
+      Tab.SnackMenu(self, id, function()
+        Tab.Dismiss()
+        picked, adding = id, nil
+        Tab.Refresh()
+      end)
+    end
   end)
-  rows[i] = row
+  tiles[i] = b
+  return b
 end
 
-local function createList()
-  heading(itemsPane, "ITEMS", 0, 0)
-  listCount = Style.Text(itemsPane, "GameFontDisableSmall", C.faint)
-  listCount:SetPoint("TOPLEFT", 76, 0)
-  -- One click puts the Snacks in order, on the Bar too (placed by the layout).
-  local function sorter(by, note)
-    local b = Style.Button(itemsPane, "By " .. by, 52, 16, function() ns.App.Sort(by, Tab.Selected()) end)
-    b.label:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-    tooltip(b, "Sort by " .. by, note .. " This is their order on the Bar too, in place of the one they have now.")
-    return b
-  end
-  sortKind = sorter("kind", "Flasks, elixirs, food, potions, scrolls, for weapons, bandages, explosives, other; by name within a kind.")
-  sortName = sorter("name", "From A to Z.")
-  for i = 1, ns.Snacks.MAX do createRow(i) end
+-- "12 in bags, 45 min left (Well Fed)".
+function Tab.StateOf(id)
+  local learned = ns.App.LearnedText(id)
+  local i = Tab.Selected()
+  return ns.App.Line(id, ns.App.BarOf(id, i), i) .. (learned and (" (" .. learned .. ")") or "")
+end
+
+local function createSnacks()
   lists.items = {
-    rows = rows,
-    step = 28,
-    count = function() return #ns.App.List(Tab.Selected()) end,
-    key = function(row) if row:IsShown() then return row.itemID end end,
-    move = function(id, gap) return ns.App.MoveTo(id, gap, Tab.Selected()) end,
+    key = function(tile) if tile:IsShown() then return tile.itemID end end,
+    aim = aimSnack,
+    move = moveSnack,
   }
-  emptyText = paragraph(itemsPane, "GameFontHighlightSmall", C.dim)
-  emptyText:SetPoint("TOPLEFT", 4, -24)
-  emptyText:SetText("No Snacks yet. Add the consumables you want on the Bar from the picker on the right: from your"
-    .. " bags, from the Common ones (no need to own them), or by item ID or name. SnackBar shows how many you carry"
-    .. " and how long their buffs last.")
+  for n = 1, ns.Snacks.MAX_BARS do createBarRow(n) end
+  sortKind = Tab.Small(snacksPane, "By kind", 54, function() ns.App.Sort("kind", Tab.Selected()) end, "Sort by kind",
+    "Flasks, elixirs, food, potions, scrolls, for weapons, bandages, explosives, other; by name within a kind. On the Bar too.")
+  sortName = Tab.Small(snacksPane, "By name", 54, function() ns.App.Sort("name", Tab.Selected()) end, "Sort by name", "From A to Z. On the Bar too.")
+  addBar = Tab.CreateGhost()
+  Tab.reagents = Tab.CreateReagentBar(snacksPane)
+  Tab.undo = Tab.Small(snacksPane, "Undo", 40, function(self)
+    GameTooltip:Hide()
+    Tab.ClosePopups()
+    ns.App.Undo(Tab.Selected())
+  end, "Undo", function()
+    return (ns.App.UndoLine(Tab.Selected()) or "") .. " A click for each step, up to " .. ns.Snacks.MAX_UNDO
+      .. ", until you log out or reload."
+  end)
+  Tab.undo.label:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  -- The Snack clicked, in words: a card under its icon.
+  info = Tab.Popup(CreateFrame("Frame", nil, snacksPane))
+  info:SetSize(CARD_W, CARD_H)
+  info.art = Style.Icon(info, 32)
+  info.art:SetPoint("TOPLEFT", 10, -10)
+  info.name = Style.Text(info, "GameFontHighlightSmall")
+  info.name:SetPoint("TOPLEFT", 52, -10)
+  info.name:SetWidth(CARD_W - 62)
+  info.name:SetJustifyH("LEFT")
+  info.name:SetWordWrap(false)
+  info.state = Style.Text(info, "GameFontHighlightSmall", C.dim)
+  info.state:SetPoint("TOPLEFT", 52, -25)
+  info.state:SetPoint("BOTTOMRIGHT", -10, 34)
+  info.state:SetJustifyH("LEFT")
+  info.state:SetJustifyV("TOP")
+  info.remove = Style.Button(info, "Remove", 60, 20, function() ns.App.Remove(picked, Tab.Selected()) end)
+  info.remove:SetPoint("BOTTOMRIGHT", -10, 10)
+  tooltip(info.remove, "Remove from this Setup", "Undo brings it back.")
+  info.more = Style.Button(info, "More...", 60, 20, function(self) Tab.SnackMenu(self, picked) end)
+  info.more:SetPoint("RIGHT", info.remove, "LEFT", -4, 0)
+  tooltip(info.more, "More", "Move it to another Bar, to the top or the bottom, copy it to another Setup, or forget its Buff. Also with a right-click on its icon.")
+  info.bar = Style.Button(info, "", 70, 20, function()
+    ns.App.SetBarOf(picked, ns.App.BarOf(picked, Tab.Selected()) % ns.App.Bars(Tab.Selected()) + 1, Tab.Selected())
+  end)
+  info.bar:SetPoint("RIGHT", info.more, "LEFT", -4, 0)
+  tooltip(info.bar, "Move it to the next Bar", "Or drag its icon there.")
+  info.hint = Style.Text(snacksPane, "GameFontHighlightSmall", C.faint)
+  info.hint:SetPoint("TOPLEFT", 0, -2)
+  info.hint:SetWidth(400)
+  info.hint:SetJustifyH("LEFT")
+  info.hint:SetWordWrap(false)
 end
 
-local function showList()
-  local list = ns.App.List(Tab.Selected())
-  local worth = ns.App.Worth(Tab.Selected())
-  for i, row in ipairs(rows) do
-    local id = list[i]
-    row:SetShown(id ~= nil)
-    if id then
-      local item = ns.App.Item(id)
-      row.itemID = id
-      row:SetAlpha(dragged("items", id) and 0.25 or 1)
-      row.icon.icon:SetTexture(item.icon or QUESTION_MARK)
-      row.name:SetText(item.name or ("item " .. id))
-      local q = Style.QUALITY[item.quality or 1] or C.text
-      row.name:SetTextColor(q[1], q[2], q[3])
-      local learned = ns.App.LearnedText(id)
-      row.state:SetText(ns.App.Line(id) .. (learned and (" (" .. learned .. ")") or ""))
-      row.forget:SetShown(ns.App.CanForget(id))
-      -- Its price and stats; grey when it does not count (its slot is taken).
-      local line = worth.lines[i]
-      local off = line.part == "off"
-      row.price:SetText(line.price and coarse(line.price) or "")
-      -- Its full room first: a text reports no more width than it was given.
-      row.gains:SetWidth(row.gainsW or 1)
-      row.gains:SetText(ns.Gains.Text(line.stats, true))
-      local pc, gc = off and C.faint or C.text, off and C.faint or C.accent
-      row.price:SetTextColor(pc[1], pc[2], pc[3])
-      row.gains:SetTextColor(gc[1], gc[2], gc[3])
-      -- The name and state end where these begin.
-      local textW = row.textW or 160
-      local priceW = line.price and math.min((row.price:GetStringWidth() or 52) + 8, textW - 60) or 0
-      local gainsW = row.gainsW and line.stats and math.min((row.gains:GetStringWidth() or 200) + 8, row.gainsW) or 0
-      row.gains:SetShown(gainsW > 0)
-      row.name:SetWidth(textW - priceW)
-      row.state:SetWidth(textW - gainsW)
-      row.up:SetShown(i > 1)
-      row.down:SetShown(list[i + 1] ~= nil)
+-- The card of Snack `id`, whose icon is at x, y: under it, or above it where
+-- the page ends.
+local function showInfo(id, x, y)
+  info:SetShown(id ~= nil)
+  if not id then return end
+  local below = y + BOX.size + 6
+  info:ClearAllPoints()
+  info:SetPoint("TOPLEFT", clamp(x, 0, Tab.SNACKS_W - CARD_W), -(below + CARD_H <= paneH and below or y - CARD_H - 6))
+  local item, i = ns.App.Item(id), Tab.Selected()
+  info.art.icon:SetTexture(item.icon or QUESTION_MARK)
+  info.name:SetText(item.name or ("item " .. id))
+  local q = Style.QUALITY[item.quality or 1] or C.text
+  info.name:SetTextColor(q[1], q[2], q[3])
+  local words = { Tab.StateOf(id) }
+  for _, line in ipairs(ns.App.Worth(i).lines) do
+    if line.itemID == id then
+      local gains = ns.Gains.Text(line.stats, true)
+      if gains and gains ~= "" then words[#words + 1] = gains end
+      if line.price then words[#words + 1] = coarse(line.price) .. " each" end
+      if line.part == "off" then words[#words + 1] = "not counted: " .. line.why end
     end
   end
-  listCount:SetText(#list .. " of " .. ns.Snacks.MAX .. ", in their order")
+  info.state:SetText(table.concat(words, ", "))
+  local bars = ns.App.Bars(Tab.Selected())
+  info.bar:SetShown(bars > 1)
+  info.bar.label:SetText("To " .. ns.App.BarName(ns.App.BarOf(id, i) % bars + 1, i))
+  info.bar:SetWidth(clamp((info.bar.label:GetStringWidth() or 0) + 16, 70, CARD_W - 152)) -- a name can be long
+end
+
+-- With room for the + square after the last icon, unless the Bar is full.
+local function barHeight(count)
+  local lines = count >= ns.Snacks.MAX and math.ceil(count / LINE) or math.floor(count / LINE) + 1
+  return math.max(BOX.least, lines * BOX.step - (BOX.step - BOX.size)) + 2 * BOX.top
+end
+
+-- The biggest icons with which the boxes of all Bars, the empty one at the end and a small
+-- Reagent Bar fit on the page.
+function Tab.FitTiles(by)
+  for size = TILE, 26, -1 do
+    BOX.size, BOX.step = size, size + (size == TILE and GAP or 4)
+    local y = BOX.head + (#by < ns.Snacks.MAX_BARS and TILE + 2 * BOX.top + BOX.gap or 0) + 24 + 2 * BOX.top
+    for _, ids in ipairs(by) do y = y + barHeight(#ids) + BOX.gap end
+    if y <= paneH then return end
+  end
+end
+
+local function showSnacks()
+  local by, list = byBar()
+  local bars = #by
+  if adding and (adding > bars or #by[adding] >= ns.Snacks.MAX) then adding = nil end
+  Tab.FitTiles(by)
+  local y, used = BOX.head, 0
+  local boxW = Tab.SNACKS_W - 2 * BOX.x
+  local heldX, heldY -- where the Snack clicked is
+  for n, row in ipairs(barRows) do
+    local ids = by[n]
+    row:SetShown(ids ~= nil)
+    row.count = ids and #ids or 0
+    if ids then
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", BOX.x, -y)
+      row:SetSize(boxW, barHeight(#ids))
+      Tab.FitName(row.title, ns.App.BarTitle(n, Tab.Selected()))
+      row.remove:SetShown(bars > 1)
+      row.turn.Paint(Tab.IsDown(n))
+      row.top = y
+      local settings = ns.App.BarSettings(n, Tab.Selected())
+      for k, id in ipairs(ids) do
+        used = used + 1
+        local b, cell = tileAt(used), ns.App.Cell(id, n, Tab.Selected(), settings)
+        local x, down = placeOf(k)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", BOX.x + x, -(y + down))
+        b:SetSize(BOX.size, BOX.size)
+        b.itemID, b.barNumber = id, n
+        if id == picked then heldX, heldY = BOX.x + x, y + down end
+        b.art.icon:SetTexture(cell.icon or QUESTION_MARK)
+        local none = cell.stock == "empty"
+        b.art.icon:SetDesaturated(none)
+        b.count:SetText(cell.countText)
+        local color = none and C.empty or cell.stock == "low" and C.warn or C.text
+        b.count:SetTextColor(color[1], color[2], color[3])
+        b.ring:SetShown(id == picked)
+        b:SetAlpha(dragged("items", id) and 0.25 or 1)
+        b:Show()
+      end
+      local x, down = placeOf(#ids + 1)
+      row.plus:SetShown(#ids < ns.Snacks.MAX)
+      row.plus:SetSize(BOX.size, BOX.size)
+      row.turn:SetPoint("TOPRIGHT", -4, -(BOX.top + math.max(BOX.size, BOX.least) - 17))
+      row.plus:ClearAllPoints()
+      row.plus:SetPoint("TOPLEFT", x, -down)
+      row.plusX, row.plusY = BOX.x + x, y + down
+      y = y + row:GetHeight() + BOX.gap
+    end
+  end
+  for i = used + 1, #tiles do
+    tiles[i]:Hide()
+    tiles[i].itemID = nil
+  end
+  if not heldX then picked = nil end
+  local reagents = Tab.setting == ns.Snacks.REAGENT_BAR
+  if not reagents and (Tab.setting or 0) > bars then Tab.setting = nil end
+  addBar:SetShown(bars < ns.Snacks.MAX_BARS)
+  addBar:ClearAllPoints()
+  addBar:SetPoint("TOPLEFT", BOX.x, -y)
+  if addBar:IsShown() then addBar.Dash(boxW) end
+  addBar.label:SetText("+ Add Bar " .. bars + 1)
+  Tab.reagents.Show(BOX.x, y + (addBar:IsShown() and addBar:GetHeight() + BOX.gap or 0), boxW, paneH)
+  paintPlus()
+
+  -- Above the Bars: what can be done with a Snack, how many, and the order.
+  Tab.undo:ClearAllPoints()
+  Tab.undo:SetPoint("TOPRIGHT", #list > 1 and -122 or 0, 0)
   sortKind:SetShown(#list > 1)
   sortName:SetShown(#list > 1)
-  emptyText:SetShown(#list == 0)
+  sortName:ClearAllPoints()
+  sortName:SetPoint("TOPRIGHT")
+  sortKind:ClearAllPoints()
+  sortKind:SetPoint("RIGHT", sortName, "LEFT", -4, 0)
+  showInfo(picked, heldX, heldY)
+  info.hint:SetText(#list == 0 and "No Snacks yet. Click the + square to choose what the Bar shows."
+    or "Click a Snack for details, drag it to move it, right-click it for more.")
+  Tab.undo:SetShown(ns.App.UndoText(Tab.Selected()) ~= nil)
+  showPicker()
+  local row = reagents and Tab.reagents.row or barRows[Tab.setting or 0]
+  Tab.ShowBarPanel(LEFT_W + PAD + Tab.SNACKS_W - BOX.x - 26, PANE_Y + (row and row.top or 0), H - HEAD_H)
 end
 
 -- Worth: what a wipe costs and the stats of the Setup -------------------------------------
@@ -1038,16 +1426,18 @@ local PARTS = {
   { key = "off", title = "NOT COUNTED", note = "another Snack of the Setup fills its slot" },
   { key = "none", title = "NO BUFF TO RENEW", note = "not counted" },
 }
-local WORTH_LINES = ns.Snacks.MAX + #PARTS + 2
-local worthTable, worthTip -- the pane's table, and the one that pops up at the Worth button
+local WORTH_FIT = 18 -- the lines the smallest page (about) and the tooltip have room for
+local worthTable, worthTip -- the pane's table, and the one that pops up at the button
 
 -- A table of what a Setup is worth in `parent`: its lines (a group's title,
 -- a Snack or a sum; name, stats and price each in a column), the stats added
--- up and a note below.
-local function createWorth(parent, title)
+-- up and a note below. With more lines than fit the pane's table scrolls
+-- (`scrolls`), the tooltip's says how many are left out; the sums always show.
+local showWorth
+local function createWorth(parent, title, scrolls)
   local t = { frame = parent, lines = {}, rowH = 18 }
   t.title = heading(parent, title, 0, 0)
-  for i = 1, WORTH_LINES do
+  function t.add() -- one more line, in the columns of now
     local line = CreateFrame("Frame", nil, parent)
     line.icon = Style.Icon(line, 14)
     line.icon:SetPoint("LEFT", 2, 0)
@@ -1065,7 +1455,15 @@ local function createWorth(parent, title)
       if self.itemID then itemTooltip(self, "ANCHOR_RIGHT", self.itemID, self.why) end
     end)
     line:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    t.lines[i] = line
+    t.lines[#t.lines + 1] = line
+    t.columns(line)
+  end
+  if scrolls then
+    t.at = 0 -- the lines above the first one shown
+    parent:EnableMouseWheel(true)
+    parent:SetScript("OnMouseWheel", function(_, delta) t.at = t.at - delta; showWorth(t) end)
+    t.bar = Style.ScrollBar(parent, 3, 100, function(n) t.at = n; showWorth(t) end)
+    Tab.worthBar = t.bar -- for tests/smoke.lua
   end
   t.stats = paragraph(parent, "GameFontHighlightSmall", C.accent)
   t.note = paragraph(parent)
@@ -1096,9 +1494,9 @@ local function setWorthLine(line, entry, y)
 end
 
 -- Fills the table for the Setup shown; returns where its lines end.
-local function showWorth(t)
+showWorth = function(t)
   local worth = ns.App.Worth(Tab.Selected())
-  local entries = {}
+  local entries, sums = {}, {}
   for _, part in ipairs(PARTS) do
     local lines = {}
     for n, line in ipairs(worth.lines) do
@@ -1121,22 +1519,41 @@ local function showWorth(t)
   end
   local some = worth.full.count > 0
   if some then
-    -- The sum the Worth button names is marked.
+    -- The sum the button on the Setup names is marked.
     local shows = ns.App.Settings().worthShows
     local function mark(key) return shows == key and " (on the button)" or "" end
-    entries[#entries + 1] = { name = "Per wipe" .. mark("wipe"), stats = "Buffs that are lost on wipe", color = { 1, 0.82, 0 }, price = worthMoney(worth.wipe, true), gap = true }
-    entries[#entries + 1] = { name = "Full buffs" .. mark("full"), stats = "Cost of fully buffing", color = { 1, 0.82, 0 }, price = worthMoney(worth.full, true) }
+    sums[#sums + 1] = { name = "Per wipe" .. mark("wipe"), stats = "Buffs that are lost on wipe", color = { 1, 0.82, 0 }, price = worthMoney(worth.wipe, true), gap = true }
+    sums[#sums + 1] = { name = "Full buffs" .. mark("full"), stats = "Cost of fully buffing", color = { 1, 0.82, 0 }, price = worthMoney(worth.full, true) }
   end
+  -- What there is room for beside the sums.
+  local total, room = #entries, t.fit - #sums
+  local shown = {}
+  if t.bar then
+    local setup = setups()[Tab.Selected()].name
+    if setup ~= t.setup then t.setup, t.at = setup, 0 end
+    t.at = clamp(t.at, 0, math.max(0, total - room))
+    for i = 1, math.min(room, total) do shown[i] = entries[t.at + i] end
+    t.bar:SetView(t.at, room, total, room * t.rowH)
+  elseif total <= room then shown = entries
+  else
+    local left = 0
+    for i, entry in ipairs(entries) do
+      if i < room then shown[i] = entry elseif entry.itemID then left = left + 1 end
+    end
+    shown[room] = { name = "and " .. left .. " more", stats = "click to see them all", color = C.dim }
+  end
+  for _, sum in ipairs(sums) do shown[#shown + 1] = sum end
   local y = 20
+  while #t.lines < #shown do t.add() end
   for i, line in ipairs(t.lines) do
-    local entry = entries[i]
+    local entry = shown[i]
     if entry then
       if entry.gap then y = y + 6 end
       setWorthLine(line, entry, y)
       y = y + t.rowH
     else line:Hide() end
   end
-  t.empty:SetShown(not some and #entries == 0)
+  t.empty:SetShown(#shown == 0)
   local stats = some and ns.Gains.Text(worth.stats) or ""
   t.stats:ClearAllPoints()
   t.stats:SetPoint("TOPLEFT", 2, -(y + 8))
@@ -1146,15 +1563,19 @@ local function showWorth(t)
   t.note:SetPoint("BOTTOMLEFT", 2, 0)
   t.note:SetText("Prices: Auctionator's last scan" .. (ns.Auction.Available() and "" or " (not installed)")
     .. "; an oil counts one charge. Stats: the game's data, without class Buffs; of two elixirs or scrolls of one stat the stronger.")
-  t.note:SetShown(#entries > 0 and not t.short)
-  return y + 8 + (stats ~= "" and ((t.stats:GetStringHeight() or 28) + 8) or 0), #entries
+  t.note:SetShown(#shown > 0 and not t.short)
+  return y + 8 + (stats ~= "" and ((t.stats:GetStringHeight() or 28) + 8) or 0), #shown
 end
 
--- Columns for a table w wide; its lines rowH high.
-local function layoutWorth(t, w, rowH)
-  t.rowH = rowH
+-- Columns for a table w wide; its lines rowH high, at most `fit` of them.
+local function layoutWorth(t, w, rowH, fit)
+  t.rowH, t.fit = rowH, fit
+  if t.bar then
+    t.bar:ClearAllPoints()
+    t.bar:SetPoint("TOPLEFT", w + 2, -20)
+  end
   local nameW = clamp(math.floor(w * 0.4), 150, 260)
-  for _, line in ipairs(t.lines) do
+  function t.columns(line)
     line:SetSize(w, rowH)
     line.nameW = nameW
     line.stats:ClearAllPoints()
@@ -1162,16 +1583,15 @@ local function layoutWorth(t, w, rowH)
     line.stats:SetWidth(math.max(1, w - 22 - nameW - 8 - 96))
     line.price:SetWidth(90)
   end
+  for _, line in ipairs(t.lines) do t.columns(line) end
   t.stats:SetWidth(w - 4)
   t.note:SetWidth(w - 4)
   t.empty:SetWidth(w - 8)
 end
 
--- The same table as a tooltip under the Worth button (not while its pane is
--- open: that is the table).
+-- The same table as a tooltip under the button that names the sum.
 local TIP_W, TIP_PAD = 480, 10
 local function showWorthTip(button)
-  if worthPane:IsShown() then return end
   if not worthTip then
     local f = CreateFrame("Frame", nil, detail)
     f:SetFrameStrata("TOOLTIP")
@@ -1182,16 +1602,16 @@ local function showWorthTip(button)
     f.inner:SetPoint("BOTTOMRIGHT", -TIP_PAD, TIP_PAD)
     worthTip = createWorth(f.inner, "")
     worthTip.short, worthTip.box = true, f
-    layoutWorth(worthTip, TIP_W - 2 * TIP_PAD, 17)
+    layoutWorth(worthTip, TIP_W - 2 * TIP_PAD, 17, WORTH_FIT)
   end
   worthTip.title:SetText("WHAT " .. setups()[Tab.Selected()].name:upper() .. " IS WORTH")
   local height, entries = showWorth(worthTip)
   -- In place of the pane's note: how to change the sum on the button.
-  worthTip.note:SetText("Right-click Worth: the button names "
+  worthTip.note:SetText("Right-click: the button names "
     .. (ns.App.Settings().worthShows == "wipe" and "Full buffs" or "Per wipe") .. " instead.")
   worthTip.note:Show()
   worthTip.box:ClearAllPoints()
-  worthTip.box:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -4)
+  worthTip.box:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
   worthTip.box:SetSize(TIP_W, (entries > 0 and height or 44) + 18 + 2 * TIP_PAD)
   worthTip.box:Show()
 end
@@ -1212,7 +1632,7 @@ local ADD_W, addWidth = 58, 200 -- the Add button; the width it and the box shar
 local bagButtons = {}
 local bagsEmpty, bagsMore, bagsBar
 local CELL, CELL_GAP = 28, 4
-local gridCols, gridRows = 6, 7
+local gridCols, gridRows = 8, 6
 
 -- What is typed into the box, nil for nothing.
 local function searched()
@@ -1250,7 +1670,7 @@ local function bagButton(i)
   b.check:SetSize(14, 14)
   b.check:SetPoint("BOTTOMRIGHT", 1, -1)
   Style.Highlight(b, 0.3)
-  b:SetScript("OnClick", function(self) if not self.onSetup then ns.App.Add(self.itemID) end end)
+  b:SetScript("OnClick", function(self) if not self.onSetup then ns.App.Add(self.itemID, Tab.Selected(), adding) end end)
   b:SetScript("OnEnter", function(self)
     itemTooltip(self, "ANCHOR_BOTTOMRIGHT", self.itemID, self.onSetup and "Already on this Setup." or "Click to add it to this Setup.")
   end)
@@ -1340,15 +1760,30 @@ local function searchTips(self)
     GameTooltip:AddDoubleLine(tip[1], tip[2], C.accent[1], C.accent[2], C.accent[3], 0.7, 0.7, 0.7)
   end
   GameTooltip:AddLine(SEARCH_SHORT, 0.7, 0.7, 0.7, true)
-  GameTooltip:AddLine("Enter adds the item when only one is left. Escape empties the box.", 0.7, 0.7, 0.7, true)
+  GameTooltip:AddLine("Enter adds the item when only one is left. Escape empties the box, then closes this.", 0.7, 0.7, 0.7, true)
   GameTooltip:Show()
 end
 
 local function createAdd()
-  addArea = CreateFrame("Frame", nil, itemsPane)
-  heading(addArea, "ADD A SNACK", 0, 0)
+  addArea = Tab.Popup(CreateFrame("Frame", nil, snacksPane))
+  Tab.addArea = addArea -- for tests/smoke.lua
+  local step = CELL + CELL_GAP
+  addWidth = gridCols * step + 4 -- showAdd shares it out
+  addArea:SetSize(addWidth + 20, 84 + gridRows * step + 18)
+  addArea.title = Style.Text(addArea, "GameFontHighlightSmall", C.text)
+  addArea.title:SetPoint("TOPLEFT", 10, -10)
+  addArea.close = Style.CloseButton(addArea, function() Tab.ClosePopups() end)
+  addArea.close:SetPoint("TOPRIGHT", -1, -1)
+  local function take() if adding then ns.App.Drop(adding) end end
+  addArea:SetScript("OnReceiveDrag", take)
+  addArea:SetScript("OnMouseUp", take)
+  -- The + square goes on with each Snack added. The picker follows once the
+  -- mouse has left it, so no icon moves under a click.
+  addArea:SetScript("OnUpdate", function(self)
+    if self.follow and not self:IsMouseOver() then self.place() end
+  end)
   local bags = Style.Button(addArea, "In your bags", 84, 20, function() setSource("bags") end)
-  bags:SetPoint("TOPLEFT", 0, -44)
+  bags:SetPoint("TOPLEFT", 10, -56)
   local common = Style.Button(addArea, "Common", 64, 20, function() setSource("common") end)
   common:SetPoint("LEFT", bags, "RIGHT", 4, 0)
   tooltip(common, "Common consumables", "Well-known flasks, elixirs, potions, food and more, and the Snacks of your"
@@ -1356,7 +1791,8 @@ local function createAdd()
   sourceButtons.bags, sourceButtons.common = bags, common
 
   grid = CreateFrame("Frame", nil, addArea)
-  grid:SetPoint("TOPLEFT", 0, -70)
+  grid:SetPoint("TOPLEFT", 10, -84)
+  grid:SetSize(gridCols * step, gridRows * step - CELL_GAP)
   grid:EnableMouseWheel(true)
   grid:SetScript("OnMouseWheel", function(_, delta)
     offset = offset - delta * gridCols
@@ -1369,7 +1805,8 @@ local function createAdd()
   bagsBar:SetPoint("TOPLEFT", grid, "TOPRIGHT", 1, 0)
   grid.scrollBar = bagsBar
   bagsEmpty = paragraph(addArea, "GameFontHighlightSmall", C.dim)
-  bagsEmpty:SetPoint("TOPLEFT", 0, -76)
+  bagsEmpty:SetPoint("TOPLEFT", 10, -88)
+  bagsEmpty:SetWidth(addWidth)
   bagsMore = Style.Text(addArea, "GameFontDisableSmall", C.faint)
   bagsMore:SetPoint("TOPLEFT", grid, "BOTTOMLEFT", 0, -2)
 
@@ -1379,7 +1816,7 @@ local function createAdd()
   input = CreateFrame("EditBox", nil, addArea)
   input.itemBox = true
   input:SetHeight(20)
-  input:SetPoint("TOPLEFT", 0, -18)
+  input:SetPoint("TOPLEFT", 10, -30)
   Style.Fill(input, C.bg)
   Style.Border(input, C.line)
   input:SetFontObject("GameFontHighlightSmall")
@@ -1395,13 +1832,13 @@ local function createAdd()
       local found = addable(candidates())
       if #found > 1 then return end -- still a choice: click one or type on
       if found[1] then
-        ns.App.Add(found[1])
+        ns.App.Add(found[1], Tab.Selected(), adding)
         input:SetText("")
         input:ClearFocus()
         return
       end
     end
-    if ns.App.AddText(text) then input:SetText("") end
+    if ns.App.AddText(text, adding) then input:SetText("") end
     input:ClearFocus()
   end
   input:SetScript("OnEnter", searchTips)
@@ -1414,8 +1851,10 @@ local function createAdd()
   end)
   input:SetScript("OnEnterPressed", submit)
   input:SetScript("OnEscapePressed", function(self)
+    local typed = searched()
     self:SetText("")
     self:ClearFocus()
+    if not typed then Tab.ClosePopups() end
   end)
   addButton = Style.Button(addArea, "Add", ADD_W, 20, submit)
   addButton:SetPoint("LEFT", input, "RIGHT", 6, 0)
@@ -1431,70 +1870,92 @@ local function createAdd()
   -- No shift-click into this box: hooking the chat's link insertion taints
   -- the chat edit box on Forever (secret header width when sending a
   -- whisper). "/snack add" in chat takes a shift-clicked link instead.
-  local other = paragraph(addArea)
-  other:SetPoint("BOTTOMLEFT", 0, 0)
-  other:SetHeight(26)
-  other:SetText("Or drag an item onto this page, or type /snack add and shift-click it.")
-  addArea.other = other
 end
 
--- In my bags ------------------------------------------------------------------------------
+-- The picker beside the + square it was opened with: right of it, or left of
+-- it where the page ends; as high as it can start with all of it on the page.
+showPicker = function()
+  addArea:SetShown(adding ~= nil)
+  if not adding then
+    addArea.bar = nil
+    return
+  end
+  function addArea.place()
+    local row, w, h = barRows[adding], addArea:GetWidth(), addArea:GetHeight()
+    local x = row.plusX + BOX.size + 8
+    if x + w > paneW + PAD - 4 then x = math.max(0, row.plusX - 8 - w) end
+    addArea:ClearAllPoints()
+    addArea:SetPoint("TOPLEFT", x, -clamp(row.plusY, 0, math.max(0, paneH - h)))
+    addArea.bar, addArea.plusX, addArea.plusY, addArea.follow = adding, row.plusX, row.plusY, nil
+  end
+  local row = barRows[adding]
+  if addArea.bar ~= adding then addArea.place()
+  else addArea.follow = row.plusX ~= addArea.plusX or row.plusY ~= addArea.plusY end
+  addArea.title:SetText(ns.App.Bars(Tab.Selected()) > 1 and ("Add to " .. ns.App.BarName(adding, Tab.Selected())) or "Add a Snack")
+  showBags()
+end
 
-local ICONS_X, ICONS_Y = 100, 54 -- the icons in the card: beside their kind, below its heading and hint
-local bagCard, bagIntro, bagCount, bagHint, bagEmpty, bagScroll
-local bagIcons, bagLabels = {}, {}
-local bagCols, bagLines, bagOffset = 12, 8, 0
+-- Everything in my bags ------------------------------------------------------------------
+
+-- Looks as a Setup with one Bar: a box with the items, a line of 12 each, and the Reagent
+-- Bar below it. What is hidden stays in its place, grey with a cross.
+local bagIntro, bagCount, bagScroll
+local bagIcons = {}
+local bagLines, bagOffset = 2, 0 -- the lines that fit, and how many are scrolled past
 
 local function createBagView()
-  local v = views.bags
-  bagIntro = Style.Text(v, "GameFontHighlightSmall", C.dim)
-  bagIntro:SetPoint("TOPLEFT", PAD, -10)
-  bagCard = CreateFrame("Frame", nil, v)
-  bagCard:SetPoint("TOPLEFT", PAD, -32)
-  bagCard:SetPoint("BOTTOMRIGHT", -PAD, 12)
-  Style.Fill(bagCard, C.bg)
-  Style.Border(bagCard, C.line)
-  heading(bagCard, "IN YOUR BAGS NOW", 12, 10)
-  bagCount = Style.Text(bagCard, "GameFontHighlightSmall", C.dim)
-  bagCount:SetPoint("TOPRIGHT", -12, -9)
-  bagHint = Style.Text(bagCard, "GameFontHighlightSmall", C.dim)
-  bagHint:SetPoint("TOPLEFT", 12, -28)
-  bagHint:SetText("Click an item to cross it out: it stays off the Bar, also when you loot it again. Click it again to bring it back.")
-  bagEmpty = paragraph(bagCard, "GameFontHighlightSmall", C.dim)
-  bagEmpty:SetPoint("TOPLEFT", 12, -28)
-  bagEmpty:SetText("No consumables in your bags. They show here as soon as you carry some.")
-  bagScroll = Style.ScrollBar(bagCard, 3, 100, function(n)
+  bagsPane = CreateFrame("Frame", nil, views.setups)
+  bagsPane:SetPoint("TOPLEFT", LEFT_W, 0)
+  bagsPane:SetPoint("BOTTOMRIGHT")
+  local title = Style.Text(bagsPane, "GameFontNormalLarge", C.text)
+  title:SetPoint("TOPLEFT", PAD, -13)
+  title:SetText("Everything in my bags")
+  bagCount = Style.Text(bagsPane, "GameFontHighlightSmall", C.dim)
+  bagCount:SetPoint("TOPRIGHT", -PAD, -16)
+  bagIntro = paragraph(bagsPane, "GameFontHighlightSmall", C.dim)
+  bagIntro:SetPoint("TOPLEFT", PAD, -40)
+  bagScroll = Style.ScrollBar(bagsPane, 3, 100, function(n)
     bagOffset = n
     Tab.Refresh()
   end)
-  bagScroll:SetPoint("TOPRIGHT", -6, -ICONS_Y)
-  bagCard:EnableMouseWheel(true)
-  bagCard:SetScript("OnMouseWheel", function(_, delta)
+  bagsPane:EnableMouseWheel(true)
+  bagsPane:SetScript("OnMouseWheel", function(_, delta)
     bagOffset = bagOffset - delta
     Tab.Refresh()
   end)
+  local row = Tab.CreateBox(bagsPane)
+  Tab.bagRow = row
+  row:SetPoint("TOPLEFT", PAD + BOX.x, -PANE_Y)
+  row.title:SetText("Bar")
+  row.kinds = {} -- the lines between two kinds
+  row.turn = Tab.SettingsButton(row, 1, "Settings of its Bar", "They show on this page.")
+  Tab.bagReagents = Tab.CreateReagentBar(bagsPane)
+  Tab.bagSettings = Tab.CreateBagSettings(bagsPane)
 end
 
 -- The i-th icon of the card (created on first use).
 local function bagIcon(i)
   local b = bagIcons[i]
   if b then return b end
-  b = CreateFrame("Button", nil, bagCard)
-  b:SetSize(CELL, CELL)
-  b.bagItem = Style.Icon(b, CELL)
+  b = Tab.Above(CreateFrame("Button", nil, bagsPane))
+  b.bagItem = Style.Icon(b, TILE)
   b.bagItem:SetAllPoints()
   b.count = Style.Text(b.bagItem, "NumberFontNormalSmall", C.text, "OVERLAY")
   b.count:SetPoint("BOTTOMRIGHT", -2, 2)
-  b.cross = b.bagItem:CreateTexture(nil, "OVERLAY")
-  b.cross:SetTexture("Interface\\RaidFrame\\ReadyCheck-NotReady")
-  b.cross:SetSize(CELL - 6, CELL - 6)
-  b.cross:SetPoint("CENTER")
-  Style.Highlight(b, 0.3)
+  b.cross = Tab.HiddenCross(b.bagItem)
+  Style.Highlight(b, 0.2)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   local function enter(self)
-    itemTooltip(self, "ANCHOR_BOTTOMRIGHT", self.itemID, ns.App.IsCrossedOut(self.itemID)
-      and "Crossed out: not on the Bar. Click to bring it back." or (ns.App.Line(self.itemID) .. ". Click to cross it out."))
+    local hidden = ns.App.IsCrossedOut(self.itemID)
+    itemTooltip(self, "ANCHOR_RIGHT", self.itemID, "Click: " .. (hidden and "show it again" or "hide it") .. ". Right-click: menu.",
+      self.group .. ". " .. (hidden and "Hidden: not on the Bar." or ns.App.Line(self.itemID) .. "."))
   end
-  b:SetScript("OnClick", function(self)
+  b:SetScript("OnClick", function(self, button)
+    Tab.ClosePopups()
+    if button == "RightButton" then
+      GameTooltip:Hide()
+      return Tab.BagMenu(self, self.itemID)
+    end
     ns.App.ToggleCrossedOut(self.itemID)
     enter(self)
   end)
@@ -1506,71 +1967,69 @@ end
 
 local function showBagView()
   local bags, on = ns.App.BagSnacks(), ns.App.BagMode()
-  bagIntro:SetText(on and "The Bar shows every consumable you carry. Your Setups rest until you switch this off (top right)."
-    or "|cffff9d38Switched off:|r the Bar shows your Setups. Switch on Everything in my bags (top right) to show all this instead.")
-  -- One line per kind, more when its icons don't fit in one.
-  local lines = {}
-  for _, id in ipairs(bags.all) do
-    local line, kind = lines[#lines], bags.kinds[id]
-    if not line or line.kind ~= kind or #line.ids >= bagCols then
-      line = { kind = kind, ids = {}, first = not line or line.kind ~= kind }
-      lines[#lines + 1] = line
-    end
-    line.ids[#line.ids + 1] = id
-  end
-  bagOffset = clamp(bagOffset, 0, math.max(0, #lines - bagLines))
-  local used, step = 0, CELL + CELL_GAP
-  for n = 1, math.max(bagLines, #bagLabels) do
-    local line = n <= bagLines and lines[bagOffset + n] or nil
-    local label = bagLabels[n]
-    if line and not label then
-      label = Style.Text(bagCard, "GameFontHighlightSmall", C.dim)
-      label:SetPoint("TOPLEFT", 12, -(ICONS_Y + (n - 1) * step + 8))
-      bagLabels[n] = label
-    end
-    if label then
-      label:SetShown(line ~= nil)
-      -- The kind again on the first line shown, when the list is scrolled.
-      label:SetText(line and (line.first or n == 1) and (line.kind.label or line.kind.key) or "")
-    end
-    for k, id in ipairs(line and line.ids or {}) do
-      used = used + 1
-      local b, cell, crossed = bagIcon(used), ns.App.Cell(id), ns.App.IsCrossedOut(id)
-      b.itemID = id
-      b:ClearAllPoints()
-      b:SetPoint("TOPLEFT", ICONS_X + (k - 1) * step, -(ICONS_Y + (n - 1) * step))
-      b.bagItem.icon:SetTexture(cell.icon or QUESTION_MARK)
-      b.bagItem.icon:SetDesaturated(crossed)
-      b.bagItem.icon:SetAlpha(crossed and 0.35 or 1)
-      b.cross:SetShown(crossed)
-      b.count:SetText(crossed and "" or cell.countText)
-      b:Show()
+  bagIntro:SetText((#bags.all == 0 and "No consumables in your bags. They show here as soon as you carry some."
+    or "Click an item or a Reagent to hide it, also when you loot it again. Click it again to show it.")
+    .. "\n" .. (on and "The Bar shows these now; your Setups rest."
+    or "|cffff9d38Not on the Bar now.|r Choose Everything in my bags under The Bar shows."))
+  Tab.LayoutBags()
+  local row = Tab.bagRow
+  local lines = math.max(1, math.ceil(#bags.all / LINE))
+  local fit = math.min(lines, bagLines)
+  bagOffset = clamp(bagOffset, 0, lines - fit)
+  local down, settings = ns.App.BarSettings(1, 0).orientation == "vertical", ns.App.BarSettings(1, 0)
+  row:SetSize(Tab.SNACKS_W - 2 * BOX.x, Tab.BagHeight(fit))
+  row.turn:SetPoint("TOPRIGHT", -4, -(BOX.top + math.max(BOX.size, BOX.least) - 17))
+  row.turn.Paint(down)
+  local used, marks = 0, 0
+  for k = bagOffset * LINE + 1, math.min(#bags.all, (bagOffset + fit) * LINE) do
+    used = used + 1
+    local id = bags.all[k]
+    local b, cell, hidden = bagIcon(used), ns.App.Cell(id, 1, 0, settings), ns.App.IsCrossedOut(id)
+    local x, y = placeOf(used)
+    b.itemID, b.group = id, bags.kinds[id].label or bags.kinds[id].key
+    b:SetSize(BOX.size, BOX.size)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", PAD + BOX.x + x, -(PANE_Y + y))
+    b.bagItem.icon:SetTexture(cell.icon or QUESTION_MARK)
+    b.bagItem.icon:SetDesaturated(hidden)
+    b.bagItem.icon:SetAlpha(hidden and 0.35 or 1)
+    b.cross:SetShown(hidden)
+    b.count:SetText(hidden and "" or cell.countText)
+    b:Show()
+    -- A line where the next kind starts.
+    if k > 1 and bags.kinds[id] ~= bags.kinds[bags.all[k - 1]] then
+      marks = marks + 1
+      row.kinds[marks] = row.kinds[marks] or Style.Rect(row, C.faint, "OVERLAY")
+      local mark = row.kinds[marks]
+      mark:SetSize(1, BOX.size)
+      mark:ClearAllPoints()
+      mark:SetPoint("TOPLEFT", x - math.ceil((BOX.step - BOX.size) / 2), -y)
+      mark:Show()
     end
   end
   for i = used + 1, #bagIcons do bagIcons[i]:Hide() end
-  bagScroll:SetView(bagOffset, bagLines, #lines, bagLines * step - CELL_GAP)
-  bagEmpty:SetShown(#bags.all == 0)
-  bagHint:SetShown(#bags.all > 0)
+  for i = marks + 1, #row.kinds do row.kinds[i]:Hide() end
+  bagScroll:SetView(bagOffset, fit, lines, row:GetHeight())
+  -- Right below the Reagent Bar, then the settings (or those at the right).
+  local y = PANE_Y + row:GetHeight() + BOX.gap
+  Tab.bagReagents.Show(PAD + BOX.x, y, Tab.SNACKS_W - 2 * BOX.x, PANE_Y + paneH)
+  local reagentRow = Tab.bagReagents.row
+  if reagentRow:IsShown() then y = y + reagentRow:GetHeight() + BOX.gap + 2 elseif Tab.bagShows then Tab.bagShows = nil end
+  Tab.bagSettings:SetPoint("TOPLEFT", Tab.bagBeside and PAD + Tab.SNACKS_W + Tab.BESIDE_GAP or PAD - 12, -(Tab.bagBeside and PANE_Y or y))
+  Tab.bagSettings.Fill(Tab.bagShows ~= nil)
   local crossedOut = #bags.all - #bags.shown
-  bagCount:SetText(#bags.shown .. (on and " on the Bar" or " for the Bar") .. (crossedOut > 0 and (", " .. crossedOut .. " crossed out") or ""))
-end
-
-local function layoutBags()
-  local step, w, h = CELL + CELL_GAP, W - 2 * PAD, H - HEAD_H - 32 - 12
-  bagCols = math.max(1, math.floor((w - ICONS_X - 14 + CELL_GAP) / step))
-  bagLines = math.max(1, math.floor((h - ICONS_Y - 10 + CELL_GAP) / step))
+  Tab.ShowBarPanel() -- none here
+  bagCount:SetText(#bags.shown .. (on and " on the Bar" or " for the Bar") .. (crossedOut > 0 and (", " .. crossedOut .. " hidden") or ""))
 end
 
 -- Conditions --------------------------------------------------------------------------------
 
-local RULES_TOP = 40 -- below the heading and its line
-local rulesIntro, defaultNote
 local Places = OmnyForever.Places
 
 -- Bind to the unique Setup name so a reorder or selection change can never
 -- write into another Setup while the picker is open.
 local function currentPlace(setup)
-  if view ~= "setups" or not rulesPane:IsShown() then return end
+  if view ~= "setups" or onBags or not rulesPane:IsShown() then return end
   local current = setups()[Tab.Selected()]
   if current and current.name == setup.name then return current.conditions.Place end
 end
@@ -1626,22 +2085,20 @@ local editor = OmnyForever.NewConditionsEditor(Style, {
   setState = function(block, state) ns.App.SetBlock(Tab.Selected(), block, state) end,
   toggle = function(block, value) ns.App.ToggleValue(Tab.Selected(), block, value) end,
   edited = function() Tab.Refresh() end,
-  openPlaces = function() picker.OpenZonePicker(setups()[Tab.Selected()]) end,
+  openPlaces = function()
+    picker.OpenZonePicker(setups()[Tab.Selected()])
+    -- Beside the Bars it opens over them, so that the Places stay in sight.
+    local zones = _G.SnackBarZonePicker
+    zones:ClearAllPoints()
+    if Tab.beside then zones:SetPoint("TOPRIGHT", rulesPane, "TOPLEFT", -Tab.BESIDE_GAP / 2, PANE_Y + HEAD_H - 8)
+    else zones:SetPoint("TOPRIGHT", page, "TOPRIGHT", -13, -8) end
+  end,
   closePlaces = function() picker.CloseZonePicker() end,
 })
 
 local function createConditions()
-  heading(rulesPane, "WHEN THIS SETUP SHOWS", 0, 0)
-  rulesIntro = Style.Text(rulesPane, "GameFontHighlightSmall", C.dim)
-  rulesIntro:SetPoint("TOPLEFT", 0, -18)
-  rulesIntro:SetText("Shows when every row holds (several values: any one).")
-  defaultNote = paragraph(rulesPane, "GameFontHighlightSmall", C.dim)
-  defaultNote:SetPoint("TOPLEFT", 0, -18)
-  defaultNote:SetText("The Default Setup has no Conditions: it is the last in the priority and shows whenever no"
-    .. " other Setup does. To show other Snacks in a raid, with other talents or with a set of gear, make a New Setup"
-    .. " and give that one Conditions.")
   editor.Build(rulesPane)
-  editor.view:SetPoint("TOPLEFT", 0, -RULES_TOP)
+  editor.view:SetPoint("TOPLEFT")
   picker.BuildZonePicker(page)
 end
 
@@ -1649,144 +2106,125 @@ local function showConditions()
   if not rulesPane:IsShown() then return end
   local s = setups()[Tab.Selected()]
   local editable = s ~= nil and not s.default
-  rulesIntro:SetShown(editable)
-  defaultNote:SetShown(not editable)
   editor.view:SetShown(editable)
   if editable then editor.Refresh(tostring(ns.Game.Character()) .. "/" .. s.name, s.conditions) end
 end
 
 -- Layout -----------------------------------------------------------------------------------
 
--- The Setups sub-tab for a page of W x H. Extra width goes to the list of
--- Setups (a little), the Snack rows and the picker's columns; from about
--- 1560 on, the Snacks and one more pane (Conditions or Worth) show side by
--- side, from about 2020 on all three. Extra height gives taller rows and
--- more rows of icons to pick from.
-local ITEMS_MAX_W = 480 + 14 + 14 * (28 + 4) + 8 -- the list, the gap, the picker
-local ITEMS_MIN_W = 700 -- beside other panes: a list of 420, whose rows have room for their stats
-
-local function layoutSetups()
-  local viewH = H - HEAD_H
-  leftW = math.min(320, 264 + math.floor((W - MIN_W) * 0.12))
-  leftCol:SetWidth(leftW)
-  detail:ClearAllPoints()
-  detail:SetPoint("TOPLEFT", leftW, 0)
-  detail:SetPoint("BOTTOMRIGHT")
-
-  -- Left: the mode, the Setup rows, their buttons, the legend.
-  local half = math.floor((leftW - 24 - 4) / 2)
-  modeAuto:SetWidth(half)
-  modePin:SetWidth(half)
-  modeText:SetWidth(leftW - 24)
-  local rowH = clamp(math.floor((viewH - LIST_Y - 96) / ns.Snacks.MAX_SETUPS), 28, 36)
-  lists.setups.step = rowH
-  for i, row in ipairs(setupRows) do
-    row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", 8, -(LIST_Y + (i - 1) * rowH))
-    row:SetSize(leftW - 17, rowH - 2)
-  end
-  local y = LIST_Y + ns.Snacks.MAX_SETUPS * rowH + 6
-  leftButtons.new:ClearAllPoints()
-  leftButtons.new:SetPoint("TOPLEFT", 12, -y)
-  leftButtons.presets:ClearAllPoints()
-  leftButtons.presets:SetPoint("TOPLEFT", 60, -y)
-  leftButtons.down:ClearAllPoints()
-  leftButtons.down:SetPoint("TOPRIGHT", -12, -y)
-  leftButtons.up:ClearAllPoints()
-  leftButtons.up:SetPoint("TOPRIGHT", -62, -y)
-  legend:ClearAllPoints()
-  legend:SetPoint("TOPLEFT", 12, -(y + 30))
-  legend:SetWidth(leftW - 24)
-
-  -- Right: the panes, one at a time or side by side.
-  local dw = W - leftW - 2 * PAD
-  -- A pane opens beside the Snacks only when they keep ITEMS_MIN_W: the room
-  -- for a list whose rows still show their stats, and the picker.
-  wide = dw >= ITEMS_MIN_W + 24 + 480
-  triple = dw >= ITEMS_MIN_W + 2 * 24 + 440 + 480
-  local top = triple and 68 or 94 -- below the name, the state and (unless all three show) the pane buttons
-  local ch = viewH - top - 12
-  -- The Snacks grow first, up to a full list and a picker of some 14 icons
-  -- across (beyond that the picker would only stretch); then the others.
-  local itemsW = wide and clamp(dw - (triple and 968 or 504), ITEMS_MIN_W, ITEMS_MAX_W) or dw
-  local rest = dw - itemsW - (triple and 48 or 24)
-  local worthW = triple and clamp(math.floor(rest * 0.47), 440, 560) or math.min(600, rest)
-  local rulesW = wide and math.min(600, triple and (rest - worthW) or rest) or dw
-  if not wide then worthW = dw end
-  local besideX = wide and (PAD + itemsW + 24) or PAD
-  paneRule:ClearAllPoints()
-  paneRule:SetPoint("TOPLEFT", PAD, -(top - 9))
-  paneRule:SetPoint("TOPRIGHT", -PAD, -(top - 9))
-  itemsPane:ClearAllPoints()
-  itemsPane:SetPoint("TOPLEFT", PAD, -top)
-  itemsPane:SetSize(itemsW, ch)
-  -- Beside the Snacks: Worth, then (or in its place) the Conditions.
-  worthPane:ClearAllPoints()
-  worthPane:SetPoint("TOPLEFT", besideX, -top)
-  worthPane:SetSize(worthW, ch)
-  rulesPane:ClearAllPoints()
-  rulesPane:SetPoint("TOPLEFT", besideX + (triple and (worthW + 24) or 0), -top)
-  rulesPane:SetSize(rulesW, ch)
-  paneButtons.rules.x = besideX -- where the buttons start side by side
-  layoutWorth(worthTable, worthW, clamp(math.floor((ch - 20 - 70) / WORTH_LINES), 15, 20))
-  editor.Resize(rulesW, ch - RULES_TOP)
-  defaultNote:SetWidth(rulesW - 8)
-
-  -- The Snacks and, beside them, the picker.
-  local listW = clamp(math.floor(itemsW * 0.6), 328, 480)
-  local addW = itemsW - listW - 14
-  local snackH = clamp(math.floor((ch - 20) / ns.Snacks.MAX), 26, 32)
-  lists.items.step = snackH
-  for i, row in ipairs(rows) do
-    row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", 0, -(20 + (i - 1) * snackH))
-    row:SetSize(listW, snackH)
-    -- showList shares the text's width out: the stats get at most 45% of
-    -- it, and none on a list too narrow for them.
-    row.textW = listW - 30 - ROW_BUTTONS
-    row.gainsW = row.textW >= 230 and math.floor(row.textW * 0.45) or nil
-  end
-  sortName:ClearAllPoints()
-  sortName:SetPoint("TOPRIGHT", itemsPane, "TOPLEFT", listW, 2)
-  sortKind:ClearAllPoints()
-  sortKind:SetPoint("RIGHT", sortName, "LEFT", -4, 0)
-  emptyText:SetWidth(listW - 8)
-  addArea:ClearAllPoints()
-  addArea:SetPoint("TOPLEFT", listW + 14, 0)
-  addArea:SetSize(addW, ch)
-  local step = CELL + CELL_GAP
-  gridCols = math.max(1, math.floor((addW - 8 + CELL_GAP) / step))
-  gridRows = math.max(1, math.floor((ch - 44 - 76 + CELL_GAP) / step))
-  grid:SetSize(gridCols * step, gridRows * step)
-  bagsEmpty:SetWidth(addW)
-  addWidth = addW -- showAdd shares it out
-  addArea.other:SetWidth(addW)
-end
-
--- Lays the tab out for a page of w x h (at least 838 x 489) and shows it anew.
-local function layout(w, h)
-  if not page then return end
+-- Takes the page's size (at least 838 x 489) and sizes the panes.
+-- Extra width and height go to the Conditions and the tables.
+local function takeSize(w, h)
   W = math.max(MIN_W, tonumber(w) or 0)
   H = math.max(MIN_H, tonumber(h) or 0)
-  layoutBar()
-  layoutBags()
-  layoutSetups()
+  paneW, paneH = W - LEFT_W - 2 * PAD, H - HEAD_H - PANE_Y - 10
+  snacksPane:SetSize(Tab.SNACKS_W, paneH)
+  local left = Tab.SNACKS_W + Tab.BESIDE_GAP
+  Tab.beside = paneW - left >= Tab.BESIDE_MIN
+  Tab.rulesW = math.min(Tab.beside and paneW - left or paneW, 700)
+  Tab.rulesEdge:SetShown(Tab.beside)
+  rulesPane:SetPoint("TOPLEFT", PAD + (Tab.beside and left or 0), -PANE_Y)
+  rulesPane:SetSize(Tab.rulesW, paneH)
+  worthPane:SetSize(math.min(paneW, 700), paneH)
+end
+
+-- The parts of the page that follow its size. Each returns whether other rows
+-- fit than before, so that its content has to be filled in anew.
+function Tab.LayoutWorth()
+  local w, lineH = math.min(paneW, 700) - 8, clamp(math.floor((paneH - 74) / WORTH_FIT), 15, 20)
+  local fit = math.floor((paneH - 74) / lineH)
+  local other = worthTable.w ~= w or worthTable.rowH ~= lineH or worthTable.fit ~= fit
+  worthTable.w = w
+  if other then layoutWorth(worthTable, w, lineH, fit) end
+  return other
+end
+
+function Tab.PageSize() return W, H end -- for tests/smoke.lua
+
+-- The box of the bags with so many lines of icons.
+function Tab.BagHeight(lines) return math.max(BOX.least, lines * BOX.step - (BOX.step - BOX.size)) + 2 * BOX.top end
+
+-- Smaller icons until all of them fit, then as many lines as do.
+function Tab.LayoutBags()
+  local lines, size, beside = bagLines, BOX.size, Tab.bagBeside
+  Tab.bagBeside = paneW >= Tab.SNACKS_W + Tab.BESIDE_GAP + Tab.BAG_W
+  local h = paneH
+  if not Tab.bagBeside then h = h - Tab.BAG_H - 2 end
+  if #ns.App.ReagentRows(0) > 0 then h = h - TILE - 2 * BOX.top - BOX.gap end
+  h = h - BOX.gap
+  local need = math.max(1, math.ceil(#ns.App.BagSnacks().all / LINE))
+  for s = TILE, 26, -1 do
+    BOX.size, BOX.step = s, s + (s == TILE and GAP or 4)
+    if Tab.BagHeight(need) <= h then break end
+  end
+  bagLines = need
+  while bagLines > 1 and Tab.BagHeight(bagLines) > h do bagLines = bagLines - 1 end
+  bagIntro:SetWidth(Tab.SNACKS_W)
+  bagScroll:SetPoint("TOPLEFT", PAD + Tab.SNACKS_W - BOX.x + 3, -PANE_Y)
+  return lines ~= bagLines or size ~= BOX.size or beside ~= Tab.bagBeside
+end
+
+-- Lays the whole tab out for a page of w x h and shows it anew.
+local function layout(w, h)
+  if not page then return end
+  takeSize(w, h)
+  addArea.bar = nil -- the picker finds its place anew
+  Tab.LayoutWorth()
+  editor.Resize(Tab.rulesW, paneH)
+  Tab.LayoutBags()
+  ns.SettingsTab.Layout(W, H - HEAD_H)
   ns.Shop.Layout(W, H - HEAD_H)
   Tab.Refresh()
 end
 
+-- While the Hub's corner is dragged a new size comes with every frame. To lay out
+-- and read everything anew (layout) is too much for each frame, so only what is on
+-- screen follows, filled in anew only when other rows fit, from what was read at the
+-- start of the drag (ns.App.Still). The whole tab is laid out once the mouse lets go.
+function Tab.Follow(w, h)
+  local beside = Tab.beside
+  takeSize(w, h)
+  if view == "shop" then
+    if ns.Shop.Layout(W, H - HEAD_H) then ns.Shop.Refresh() end
+  elseif view == "settings" then ns.SettingsTab.Layout(W)
+  elseif onBags then
+    if Tab.LayoutBags() then showBagView() end
+  else
+    Tab.FitHead()
+    if beside ~= Tab.beside then showSetup() end
+    if mode == "worth" and Tab.LayoutWorth() then showWorth(worthTable) end
+    if rulesPane:IsShown() then
+      editor.Resize(Tab.rulesW, paneH)
+      showConditions()
+    end
+  end
+end
+
+-- The Hub's resize callback.
+function Tab.Resize(w, h)
+  if not (ns.Game.LeftButtonDown() and page:IsVisible()) then
+    Tab.dragged = nil
+    return layout(w, h)
+  end
+  Tab.dragged = Tab.dragged or { read = {} }
+  Tab.dragged.w, Tab.dragged.h = w, h
+  ns.App.Still(Tab.dragged.read, Tab.Follow, w, h)
+end
+
+-- Each frame: has the mouse let go of the corner?
+function Tab.Settle()
+  local size = Tab.dragged
+  if not size or ns.Game.LeftButtonDown() then return end
+  Tab.dragged = nil
+  layout(size.w, size.h)
+end
+
 -- Refresh / Build ------------------------------------------------------------------------
 
--- The question before a Setup is deleted (as BetaCarrot asks before a
--- Situation goes): a dark layer over the page with Delete and Cancel. It keeps
--- the Setup's name (unique per character), not its index: /snack preset may put
--- another Setup on top while it is open.
+-- The question before something is deleted (as BetaCarrot asks before a
+-- Situation goes): a dark layer over the page with `verb` and Cancel.
 local confirm
-function Tab.AskDelete(i)
-  renameBox:ClearFocus() -- a rename still open is taken first
-  picker.CloseZonePicker()
-  local s = i and setups()[i]
-  if not s then return end
+function Tab.Ask(question, note, verb, onYes)
   if not confirm then
     confirm = CreateFrame("Button", "SnackBarDeleteConfirm", page)
     confirm:SetAllPoints()
@@ -1806,64 +2244,93 @@ function Tab.AskDelete(i)
     confirm.question:SetPoint("TOPRIGHT", -18, -18)
     confirm.question:SetJustifyH("LEFT")
     confirm.question:SetWordWrap(false)
-    local detail = Style.Text(box, "GameFontDisableSmall", C.dim)
-    detail:SetPoint("TOPLEFT", confirm.question, "BOTTOMLEFT", 0, -8)
-    detail:SetWidth(344)
-    detail:SetJustifyH("LEFT")
-    detail:SetText("Its Snacks, Conditions and own Wants are gone with it.")
+    confirm.note = Style.Text(box, "GameFontDisableSmall", C.dim)
+    confirm.note:SetPoint("TOPLEFT", confirm.question, "BOTTOMLEFT", 0, -8)
+    confirm.note:SetWidth(344)
+    confirm.note:SetJustifyH("LEFT")
     local cancel = Style.Button(box, "Cancel", 72, 22, function() confirm:Hide() end)
     cancel:SetPoint("BOTTOMRIGHT", -18, 14)
     confirm.delete = Style.Button(box, "Delete", 72, 22, function()
       confirm:Hide()
-      for k, setup in ipairs(setups()) do
-        if setup.name == confirm.setup then
-          if ns.App.DeleteSetup(k) then select(nil) end
-          return
-        end
-      end
+      confirm.onYes()
     end)
     confirm.delete:SetPoint("RIGHT", cancel, "LEFT", -6, 0)
     confirm.delete.label:SetTextColor(C.empty[1], C.empty[2], C.empty[3])
   end
-  confirm.setup = s.name
-  confirm.question:SetText("Delete the Setup \"" .. s.name .. "\"?")
+  confirm.question:SetText(question)
+  confirm.note:SetText(note)
+  confirm.delete.label:SetText(verb)
+  confirm.onYes = onYes
   confirm:Show()
 end
 
-local SUB_TABS = { setups = true, bags = true, shop = true, bar = true }
+-- Keeps the Setup's name (unique per character), not its index: /snack preset
+-- may put another Setup on top while the question is open.
+function Tab.AskDelete(i)
+  renameBox:ClearFocus() -- a rename still open is taken first
+  picker.CloseZonePicker()
+  local s = i and setups()[i]
+  if not s then return end
+  local name = s.name
+  Tab.Ask("Delete the Setup \"" .. name .. "\"?", "Its Snacks, Conditions and own Wants are gone with it.", "Delete", function()
+    local k = setupIndex(name)
+    if k and ns.App.DeleteSetup(k) then select(nil) end
+  end)
+end
+
+-- Keeps the Setup by its name too: the Conditions may switch to another meanwhile.
+function Tab.AskRemoveBar(n)
+  renameBox:ClearFocus()
+  if Tab.barNameBox then Tab.barNameBox:ClearFocus() end
+  local i = Tab.Selected()
+  local count, name = ns.App.Bars(i), setups()[i].name
+  if n > count or count < 2 then return end
+  local to, several = ns.App.RemovedTo(n, i)
+  if not to then return ns.App.RemoveBar(n, i) end -- says why it stays
+  Tab.Ask("Remove " .. ns.App.BarName(n, i) .. "?", several and "Its Snacks move to the other Bars, where there is room." or "Its Snacks move to "
+    .. (n == 1 and (ns.App.BarName(2, i) .. ", which is the first Bar then.") or (ns.App.BarName(1, i) .. ".")), "Remove", function()
+    local k = setupIndex(name)
+    if k and ns.App.Bars(k) == count then ns.App.RemoveBar(n, k) end -- /snack bars may have changed them meanwhile
+  end)
+end
+
+local SUB_TABS = { { "setups", "Setups", 80 }, { "shop", "Shopping", 110 }, { "settings", "Settings", 80 } }
 
 -- Shows sub-tab `key` (SUB_TABS), also before the tab was built.
 function Tab.Show(key)
-  if page then ns.Shop.Commit() end -- a number still being typed is kept
-  view = SUB_TABS[key] and key or "setups"
+  Tab.Dismiss()
+  if page then -- a number still being typed is kept
+    ns.Shop.Commit()
+    ns.ReagentTab.Commit()
+    barMenu:Close()
+  end
+  view = "setups"
+  for _, v in ipairs(SUB_TABS) do if v[1] == key then view = key end end
+  if view == "shop" then ns.Shop.Open() end
   Tab.Refresh()
 end
 
--- The search box under Add a Snack, brought on screen (What's New links to it).
+-- The search box of the picker, brought on screen (What's New links to it).
 function Tab.ShowSearch()
-  pane = "items"
+  Tab.Dismiss()
+  onBags, mode, picked = false, "snacks", nil
+  for n = ns.App.Bars(Tab.Selected()), 1, -1 do -- the first Bar with room
+    if not ns.App.BarFull(n, Tab.Selected()) then adding = n end
+  end
   Tab.Show("setups")
-  return input
+  return adding and input or snacksPane -- every Bar is full: the Bars
 end
 
--- "Shopping: 3 to buy" when Snacks are missing, else "": the end of the status.
-local function shoppingState()
-  local missing = ns.App.ShoppingCount()
-  return missing > 0 and ("   Shopping: |cffff9d38" .. missing .. "|r to buy") or ""
-end
-
--- "On the Bar: <Setup> (pinned | automatic)", in Bag Mode what is crossed
--- out, and what is to buy: the Hub's status (not repeated on the page).
+-- "On the Bar: <Setup> (always | automatic)", in Bag Mode what is crossed
+-- out: the Hub's status. What is to buy stands on the Shopping button.
 function Tab.BarState()
   if ns.App.BagMode() then
     local bags = ns.App.BagSnacks()
     local crossedOut = #bags.all - #bags.shown
-    return "On the Bar: |cff2ec4b6everything in my bags|r" .. (crossedOut > 0 and (" (" .. crossedOut .. " crossed out)") or "") .. shoppingState()
+    return "On the Bar: |cff2ec4b6everything in my bags|r" .. (crossedOut > 0 and (" (" .. crossedOut .. " hidden)") or "")
   end
   local s = setups()[ns.App.active]
-  return "On the Bar: |cff2ec4b6" .. (s and s.name or "?") .. "|r"
-    .. (ns.App.Pinned() and " (pinned)" or " (automatic)")
-    .. shoppingState()
+  return "On the Bar: |cff2ec4b6" .. (s and s.name or "?") .. "|r" .. (ns.App.Pinned() and " (always)" or " (automatic)")
 end
 
 -- Shows the sub-tab chosen as things are now, while the tab is shown (the
@@ -1872,43 +2339,40 @@ function Tab.Refresh()
   if not (page and page:IsVisible()) then return end
   for key, frame in pairs(views) do frame:SetShown(key == view) end
   for key, b in pairs(viewButtons) do b:SetActive(key == view) end
+  local missing = ns.App.ShoppingCount()
+  viewButtons.shop.count:SetText(missing > 0 and tostring(missing) or "")
+  ns.Strip.SyncAnchor()
+  ns.Bar.SyncAnchors() -- Move... is about the Setup open here
   if OmnyForever.RefreshHubContext then OmnyForever.RefreshHubContext() end
-  modeSwitch:SetOn(ns.App.BagMode())
-  if view == "shop" then
-    picker.CloseZonePicker()
-    ns.Shop.Refresh()
-    return
-  end
-  if view == "bags" then
-    picker.CloseZonePicker()
-    showBagView()
-    return
-  end
-  if view == "bar" then
-    picker.CloseZonePicker()
-    local settings = ns.App.Settings()
-    for _, refresh in ipairs(controls) do refresh(settings) end
-    return
-  end
-  showSetups()
+  -- The zone picker stays open only over the Conditions it was opened for.
+  local open = setups()[Tab.Selected()]
+  local rules = view == "setups" and not onBags and (mode == "rules" or Tab.beside and mode == "snacks") and open and open.name
+  if not rules or rules ~= Tab.rulesOf then picker.CloseZonePicker() end
+  Tab.rulesOf = rules
+  if view == "shop" then return ns.Shop.Refresh() end
+  if view == "settings" then return ns.SettingsTab.Refresh() end
+  showLeft()
+  detail:SetShown(not onBags)
+  bagsPane:SetShown(onBags)
+  if onBags then return showBagView() end
   showSetup()
-  showList()
-  if worthPane:IsShown() then showWorth(worthTable) end
   hideWorthTip()
-  showBags()
-  showConditions()
-  picker.RefreshZonePicker()
+  if mode ~= "snacks" then Tab.ShowBarPanel() end
+  if mode == "worth" then showWorth(worthTable)
+  elseif mode == "snacks" then showSnacks() end
+  if rulesPane:IsShown() then
+    showConditions()
+    picker.RefreshZonePicker()
+  end
 end
 
 -- Builds the Module Tab into `p` (OmnyForever.RegisterModule's `tab`; once).
 function Tab.Build(p)
   page = p
   Style.Fill(page, C.panel)
-
-  -- The sub-tab row: Setups | In my bags | Shopping | Bar appearance, and the switch for the whole Bar.
-  view = view or (ns.App.BagMode() and "bags" or "setups")
+  if not view then view, onBags = "setups", ns.App.BagMode() end
   local x = PAD
-  for _, v in ipairs({ { "setups", "Setups", 80 }, { "bags", "In my bags", 96 }, { "shop", "Shopping", 100 }, { "bar", "Bar appearance", 116 } }) do
+  for _, v in ipairs(SUB_TABS) do
     local b = Style.ViewButton(page, v[2], v[3], 22)
     b:SetPoint("TOPLEFT", x, -6)
     b:SetScript("OnClick", function() Tab.Show(v[1]) end)
@@ -1919,54 +2383,60 @@ function Tab.Build(p)
     frame:SetPoint("BOTTOMRIGHT")
     views[v[1]] = frame
   end
-  modeSwitch = Style.Switch(page, "Everything in my bags", function(on)
-    ns.App.SetSetting("bags", on)
-    -- On: what the Bar shows now. Off: the Setups, which decide again.
-    if on then Tab.Show("bags") elseif view == "bags" then Tab.Show("setups") end
-  end)
-  modeSwitch:SetPoint("TOPRIGHT", -(PAD + 142), -9)
-  modeSwitch:SetHitRectInsets(0, -148, -3, -3) -- its label too, not beyond the page
-  tooltip(modeSwitch, "Everything in my bags", "The Bar shows every consumable you carry, whichever Setup would show: what"
-    .. " you loot appears, what is used up goes (in combat once it ends). Your Setups, their Conditions and Snacks are"
-    .. " kept and choose the Bar again when you switch this off.")
+  local count = Style.Text(viewButtons.shop, "GameFontNormalSmall", C.warn) -- how many Snacks are to buy
+  count:SetPoint("LEFT", viewButtons.shop.label, "RIGHT", 5, 0)
+  viewButtons.shop.count = count
+  viewButtons.shop.label:ClearAllPoints()
+  viewButtons.shop.label:SetPoint("CENTER", -8, 1)
   local rule = Style.Rect(page, C.line, "BORDER")
   rule:SetPoint("TOPLEFT", 0, -(HEAD_H - 1))
   rule:SetPoint("TOPRIGHT", 0, -(HEAD_H - 1))
   rule:SetHeight(1)
 
-  createBarView()
+  Tab.host = views.setups -- for UI/Popups.lua
+  ns.SettingsTab.Build(views.settings)
   ns.Shop.Build(views.shop)
   createDrag()
   createLeft()
   createDetail()
-  createList()
-  worthTable = createWorth(worthPane, "WHAT THIS SETUP IS WORTH")
+  createSnacks()
+  worthTable = createWorth(worthPane, "", true)
   createAdd()
   createBagView()
   createConditions()
+  barMenu = Style.Menu(views.setups)
+  Tab.barMenu = barMenu -- for tests/smoke.lua
 
-  -- An item dragged from the bags and let go over the Setups sub-tab is added.
-  local function drop() if view == "setups" then ns.App.Drop() end end
+  -- An item dragged from the bags and let go over a Setup is added.
+  local function drop()
+    if view ~= "setups" or onBags then return end
+    if ns.Game.CursorItem() then ns.App.Drop(adding or 1) else Tab.ClosePopups() end
+  end
   page:EnableMouse(true)
   page:SetScript("OnReceiveDrag", drop)
   page:SetScript("OnMouseUp", drop)
   page:SetScript("OnShow", Tab.Refresh)
   page:SetScript("OnHide", function()
     ns.Shop.Commit()
+    ns.ReagentTab.Commit()
     picker.CloseZonePicker()
+    barMenu:Close()
+    Tab.Dismiss()
     if confirm then confirm:Hide() end -- not left open for the next visit
   end)
-  -- The times in the list run while it is shown.
+  -- The counts and times run while they are shown.
   local waited = 0
   page:SetScript("OnUpdate", function(_, elapsed)
+    Tab.Settle()
     waited = waited + elapsed
     if waited < 1 then return end
     waited = 0
-    if itemsPane:IsVisible() then showList() elseif view == "bags" then showBagView() end
+    if view ~= "setups" then return end
+    if onBags then showBagView() elseif mode == "snacks" then showSnacks() end
   end)
 
   -- The Hub says how big the page is: after the build and whenever it is resized.
-  page.OmnyResize = layout
+  page.OmnyResize = Tab.Resize
   layout(MIN_W, MIN_H)
 end
 
@@ -1984,7 +2454,7 @@ function Tab.Tooltip(tip)
     end
   elseif #all > 1 then
     local s = all[ns.App.active]
-    tip:AddLine("Setup: " .. (s and s.name or "?") .. (ns.App.Pinned() and " (pinned)" or ""), C.dim[1], C.dim[2], C.dim[3])
+    tip:AddLine("Setup: " .. (s and s.name or "?") .. (ns.App.Pinned() and " (always)" or ""), C.dim[1], C.dim[2], C.dim[3])
   end
   if #list == 0 then
     tip:AddLine("No Snacks tracked", C.dim[1], C.dim[2], C.dim[3])

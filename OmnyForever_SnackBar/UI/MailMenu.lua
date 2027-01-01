@@ -1,7 +1,8 @@
 -- SnackBar: a tab next to Send Mail at the game's mail window. It opens a list
 -- of the characters something is to be sent to; a click on one fills the mail
 -- for it (App.FillMail), one on its Setup button only with the Snacks of one of
--- its Setups. The tab looks like the game's and lights up in place of Send Mail
+-- its Setups. A last line says how much is still in the bank or to be bought,
+-- and opens the Missing window (UI/Missing.lua). The tab looks like the game's and lights up in place of Send Mail
 -- while its list is open, but is none of the window's own: the page behind it
 -- stays Send Mail. Nothing here hooks the game's mail code: the list is kept up
 -- to date from events while the mailbox is open.
@@ -16,7 +17,7 @@ ns.MailMenu = MailMenu
 local WIDTH, ROW_H, TITLE_H, MAX_ROWS, TIP_LINES = 280, 24, 24, 10, 15
 local EVENTS = { "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_SEND_INFO_UPDATE", "BAG_UPDATE_DELAYED" }
 
-local tab, list, title, note
+local tab, list, title, note, missing
 local open, any = false, false -- the list; whether there is something to send
 local rows = {}
 local atMailbox, queued = false, false
@@ -160,6 +161,18 @@ local function create()
   note = Style.Text(list, "GameFontDisableSmall", C.faint)
   note:SetPoint("TOPRIGHT", -8, -7)
   note:SetText("in bags / to send")
+  missing = Style.Button(list, "", WIDTH - 12, ROW_H - 4, function()
+    MailMenu.Close()
+    ns.Missing.Open()
+  end)
+  missing:SetPoint("BOTTOMLEFT", 6, 5)
+  missing:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Missing to send", 1, 1, 1)
+    GameTooltip:AddLine("Opens a window that lists, for each character, the items still in your bank and those to buy at the auction house.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+  end)
+  missing:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return true
 end
 
@@ -179,7 +192,13 @@ function MailMenu.Refresh()
   note:SetShown(any)
   list:SetShown(open)
   local shown = math.min(n, MAX_ROWS)
-  list:SetHeight(TITLE_H + shown * ROW_H + 4)
+  local bank, buy = ns.Mail.MissingTotal(ns.App.MailMissing())
+  local parts = {}
+  if bank > 0 then parts[#parts + 1] = bank .. " in the bank" end
+  if buy > 0 then parts[#parts + 1] = buy .. " to buy" end
+  missing:SetShown(#parts > 0)
+  missing.label:SetText("Missing: " .. table.concat(parts, ", "))
+  list:SetHeight(TITLE_H + shown * ROW_H + 4 + (#parts > 0 and ROW_H + 2 or 0))
   for i = 1, math.max(#rows, shown) do
     local row, to = rowAt(i), i <= shown and receivers[i] or nil
     row.to = to

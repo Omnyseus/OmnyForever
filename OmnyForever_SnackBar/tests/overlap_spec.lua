@@ -209,3 +209,15 @@ H.test("another food's Well Fed names its stat: a label for the Bar, stat and am
   local odd = Overlap.SameName(squid, { { spellId = 19705, name = "Well Fed", duration = 900 } })
   H.eq(odd.label, nil)
 end)
+
+H.test("a scroll under a stronger elixir of its stat is covered, and the other way round", function()
+  for _, t in ipairs({ { INTELLECT, 11396 }, { SPIRIT, 1250979 }, { STAMINA, 17537 }, { 954, 11405 }, { 1477, 11334 } }) do
+    local c = Overlap.Check(t[1], { { spellId = t[2], name = "Elixir" } }, {}, {})
+    H.eq({ c.covered, c.byClass, c.by }, { true, false, "Elixir" })
+  end
+  -- Elixir of Intellect (+10) is weaker than the scroll (+16), a lower rank too.
+  H.eq(Overlap.Check(INTELLECT, { { spellId = 1250989, name = "Intellect" } }, {}, {}).stronger, true)
+  H.eq(Overlap.Check(955, { { spellId = 12176, name = "Intellect" } }, {}, {}).covered, true)
+  H.eq(Overlap.Check(INTELLECT, { { spellId = 12176, name = "Intellect" } }, {}, {}), nil) -- its own Buff
+  H.eq(Overlap.Check(250354, { { spellId = 12176, name = "Intellect" } }, {}, {}).covered, true) -- the elixir under the scroll
+end)

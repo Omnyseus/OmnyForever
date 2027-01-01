@@ -43,6 +43,20 @@ local function dataOf(character)
   end
 end
 
+-- The characters Syndicator knows (first name and surname); none without it.
+function Stock.Names()
+  local a, list = api(), {}
+  if not a then return list end
+  local ok, names = pcall(a.GetAllCharacters)
+  for _, fullName in ipairs(ok and type(names) == "table" and names or {}) do
+    local okData, data = pcall(a.GetByCharacterFullName, fullName)
+    if okData and type(data) == "table" and type(data.details) == "table" and readable(data.details.character, "string") then
+      list[#list + 1] = data.details.character
+    end
+  end
+  return list
+end
+
 -- Whether Syndicator has seen the character.
 function Stock.Knows(character) return dataOf(character) ~= nil end
 

@@ -66,6 +66,37 @@ function View.Cell(item, count, timer, settings, eatLeft, knownBuff, overlap, we
   return cell
 end
 
+-- Which food a Snack that stands for its Twins uses now (Twins count as one):
+-- of members = { { itemID, count = in the bags, usable = false when the
+-- character can't eat it yet (its level) } } the one with the fewest left, so
+-- that leftovers go first, be it the Snack picked (`picked`, its item ID) or a
+-- Twin; of two alike the Snack picked, else the lower item ID. The Snack picked
+-- when nothing is in the bags.
+function View.Use(picked, members)
+  local best
+  for _, m in ipairs(members or {}) do
+    if (m.count or 0) > 0 and m.usable ~= false then
+      local better = best == nil
+      if best then
+        if m.count ~= best.count then better = m.count < best.count
+        elseif best.itemID == picked then better = false
+        else better = m.itemID == picked or m.itemID < best.itemID end
+      end
+      if better then best = m end
+    end
+  end
+  return best and best.itemID or picked
+end
+
+-- The better of two timers (Tracker:Timer) for a Snack that stands for its
+-- Twins: a permanent one, else the one with more time left.
+function View.Longer(a, b)
+  if not a or not b then return a or b end
+  if a.permanent then return a end
+  if b.permanent then return b end
+  return b.remaining > a.remaining and b or a
+end
+
 -- The cells the Bar shows: all, or with Hide empty only those with a Snack
 -- left in the bags or a Buff running, and with Hide used only those whose
 -- Buff is not running or is running out (eating still shows: no Buff yet).
@@ -78,6 +109,19 @@ function View.Shown(cells, settings)
     if not empty and not used then shown[#shown + 1] = c end
   end
   return shown
+end
+
+-- The shown cells by Bar: a list of `count` lists, each in the cells' order.
+-- barOf(itemID) = the Bar the Snack sits on; one that names no Bar there is
+-- goes on the first.
+function View.Split(cells, barOf, count)
+  local bars = {}
+  for n = 1, math.max(1, count or 1) do bars[n] = {} end
+  for _, c in ipairs(cells) do
+    local list = bars[barOf and barOf(c.itemID) or 1] or bars[1]
+    list[#list + 1] = c
+  end
+  return bars
 end
 
 -- A Snack's state in one line for the tab and the Minimap Button tooltip:
@@ -93,6 +137,12 @@ function View.Line(cell, timer)
     or (cell.coveredLabel and ("another food's Well Fed (" .. cell.coveredLabel .. ") is on you"))
     or "another Snack's Buff replaces it")
     or (cell.weapon and "not on a weapon" or "no Buff")
+  -- Counted with its Twins: which ones are in the bags, when not only itself.
+  if cell.twins and (#cell.twins > 1 or (cell.twins[1] and cell.twins[1].itemID ~= cell.itemID)) then
+    local parts = {}
+    for _, t in ipairs(cell.twins) do parts[#parts + 1] = t.count .. " " .. (t.name or ("item " .. t.itemID)) end
+    stock = stock .. " (" .. table.concat(parts, ", ") .. ")"
+  end
   if cell.eating then buff = cell.timeText .. " s more for the Buff"
   elseif timer and timer.permanent then buff = "Buff on"
   elseif timer then buff = (timer.estimated and "about " or "") .. Format.LongTime(timer.remaining) .. " left" end

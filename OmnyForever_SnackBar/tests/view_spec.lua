@@ -77,3 +77,47 @@ H.test("Highlight missing marks a Snack with a known Buff that is not running", 
   H.eq(View.Cell(FLASK, 2, nil, on, nil, false).missing, false) -- a healing potion: no Buff known
   H.eq(View.Cell(FLASK, 2, nil, SETTINGS, nil, true).missing, false) -- switched off
 end)
+
+H.test("a Snack that stands for its Twins eats the smallest stack first", function()
+  local function m(id, count, usable) return { itemID = id, count = count, usable = usable } end
+  H.eq(View.Use(10, { m(10, 20), m(11, 3), m(12, 7) }), 11, "the fewest left")
+  H.eq(View.Use(10, { m(10, 12), m(11, 20) }), 10, "the food picked too, when it is the smaller stack")
+  H.eq(View.Use(11, { m(10, 12), m(11, 20) }), 10, "whichever of the two is picked")
+  H.eq(View.Use(11, { m(10, 5), m(11, 5) }), 11, "of two alike the food picked")
+  H.eq(View.Use(10, { m(10, 5), m(11, 5) }), 10)
+  H.eq(View.Use(10, { m(10, 1), m(11, 0) }), 10)
+  H.eq(View.Use(10, { m(10, 5), m(12, 3), m(11, 3) }), 11, "of two alike the lower item ID")
+  H.eq(View.Use(10, { m(10, 15), m(11, 3, false), m(12, 9) }), 12, "not one the character can't eat yet")
+  H.eq(View.Use(10, { m(10, 0), m(11, 0) }), 10, "nothing in the bags: the food picked")
+  H.eq(View.Use(10, nil), 10)
+end)
+
+H.test("of two timers the one with more time left counts, a permanent one first", function()
+  local short, long, on = { remaining = 60, duration = 900 }, { remaining = 600, duration = 900 }, { permanent = true }
+  H.eq(View.Longer(short, long), long)
+  H.eq(View.Longer(long, short), long)
+  H.eq(View.Longer(nil, short), short)
+  H.eq(View.Longer(short, nil), short)
+  H.eq(View.Longer(short, on), on)
+  H.eq(View.Longer(nil, nil), nil)
+end)
+
+H.test("the line of a Snack counted with its Twins names those in the bags", function()
+  local cell = View.Cell({ itemID = 10, name = "Flank" }, 8, nil, { lowCount = 0, warnSeconds = 0 })
+  cell.twins = { { itemID = 10, count = 5, name = "Flank" }, { itemID = 11, count = 3, name = "Steak" } }
+  H.eq(View.Line(cell), "8 in bags (5 Flank, 3 Steak), no Buff")
+  cell.twins = { { itemID = 10, count = 8, name = "Flank" } }
+  H.eq(View.Line(cell), "8 in bags, no Buff", "only itself: as ever")
+end)
+
+H.test("Split: the shown Snacks by Bar, each in the Setup's order", function()
+  local function cell(id) return { itemID = id } end
+  local cells = { cell(1), cell(2), cell(3), cell(4) }
+  local on = { [2] = 2, [3] = 3, [4] = 2 }
+  local bars = View.Split(cells, function(id) return on[id] or 1 end, 3)
+  H.eq({ #bars, #bars[1], #bars[2], #bars[3] }, { 3, 1, 2, 1 })
+  H.eq({ bars[2][1].itemID, bars[2][2].itemID, bars[3][1].itemID }, { 2, 4, 3 })
+  -- One Bar: all of them, whatever they name; no Bars named: all on the first.
+  H.eq(#View.Split(cells, function(id) return on[id] or 1 end, 1)[1], 4)
+  H.eq({ #View.Split(cells, nil, 2)[1], #View.Split(cells, nil, 2)[2], #View.Split({}, nil)[1] }, { 4, 0, 0 })
+end)

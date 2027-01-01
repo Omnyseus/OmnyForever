@@ -2,7 +2,7 @@
 -- A Scroll of Stamina or an Intellect elixir does nothing while the class Buff
 -- of its stat is on you, so the Bar shows it as Covered; with no such Buff on
 -- you but a class that casts it in the group (or you), it shows who to ask.
--- Of two elixirs of one stat only the stronger counts: the weaker is Covered.
+-- Of two elixirs or scrolls of one stat only the stronger counts: the weaker is Covered.
 -- Rules: Wowhead "How Consumables Stack in WoW: Forever" (Dec 2026); amounts
 -- and elixirs of two stats from Forever's client data.
 local _, ns = ...
@@ -37,9 +37,10 @@ Overlap.KINDS = {
   },
 }
 
--- Elixirs (and the Strength and Agility scrolls, Juju Power) per stat: one
+-- Elixirs, scrolls and Juju Power per stat: one
 -- of a stat counts, the strongest ("only the highest counts", wow-data
--- forever/FACTS.md "Consumable stacking"). [itemID] = { spell = its use
+-- forever/FACTS.md "Consumable stacking"; seen in game with Scroll of Intellect IV
+-- under Greater Intellect: "a more powerful spell is active"). [itemID] = { spell = its use
 -- spell, which is its Buff, [stat] = amount }; crit in %. Amounts and spells
 -- from Forever's client data (wow-data forever/data/consumables.csv, build
 -- 71427). An amount of true is not in that data: it counts as at least as
@@ -53,6 +54,8 @@ Overlap.STATS = {
   [3391] = { spell = 3164, Str = 8 }, -- Elixir of Ogre Strength
   [250349] = { spell = 1250984, Str = 10 }, -- Elixir of Strength
   [9206] = { spell = 11405, Str = 25 }, -- Elixir of Greater Strength (Giants in Classic)
+  [954] = { spell = 8118, Str = 5 }, -- Scroll of Strength I
+  [2289] = { spell = 8119, Str = 9 }, -- Scroll of Strength II
   [4426] = { spell = 8120, Str = 13 }, -- Scroll of Strength III
   [10310] = { spell = 12179, Str = 17 }, -- Scroll of Strength IV
   [12451] = { spell = 16323, Str = 30 }, -- Juju Power (a quest item, not in the csv: SpellEffect of build 71542)
@@ -64,11 +67,22 @@ Overlap.STATS = {
   [3390] = { spell = 3160, Agi = 8 }, -- Elixir of Lesser Agility
   [8949] = { spell = 11328, Agi = 15 }, -- Elixir of Agility
   [9187] = { spell = 11334, Agi = 25 }, -- Elixir of Greater Agility
+  [3012] = { spell = 8115, Agi = 5 }, -- Scroll of Agility I
+  [1477] = { spell = 8116, Agi = 9 }, -- Scroll of Agility II
   [4425] = { spell = 8117, Agi = 13 }, -- Scroll of Agility III
   [10309] = { spell = 12174, Agi = 17 }, -- Scroll of Agility IV
   [13452] = { spell = 17538, Agi = 25, crit = 2 }, -- Elixir of the Mongoose
   [250328] = { spell = 1250918, Agi = 25, Int = 25 }, -- Elixir of Cunning
+  -- Stamina
+  [1180] = { spell = 8099, Sta = 4 }, -- Scroll of Stamina I
+  [1711] = { spell = 8100, Sta = 8 }, -- Scroll of Stamina II
+  [4422] = { spell = 8101, Sta = 12 }, -- Scroll of Stamina III
+  [10307] = { spell = 12178, Sta = 16 }, -- Scroll of Stamina IV
   -- Intellect
+  [955] = { spell = 8096, Int = 4 }, -- Scroll of Intellect I
+  [2290] = { spell = 8097, Int = 8 }, -- Scroll of Intellect II
+  [4419] = { spell = 8098, Int = 12 }, -- Scroll of Intellect III
+  [10308] = { spell = 12176, Int = 16 }, -- Scroll of Intellect IV
   [3383] = { spell = 3166, Int = 3 }, -- Elixir of Wisdom
   [250353] = { spell = 1250988, Int = 6 }, -- Elixir of Lesser Intellect
   [250354] = { spell = 1250989, Int = 10 }, -- Elixir of Intellect
@@ -77,6 +91,10 @@ Overlap.STATS = {
   [13447] = { spell = 17535, Int = 18, Spi = 18 }, -- Elixir of the Sages
   [250337] = { spell = 1250940, Int = 25, crit = 2 }, -- Elixir of the Owl
   -- Spirit
+  [1181] = { spell = 8112, Spi = 3 }, -- Scroll of Spirit I
+  [1712] = { spell = 8113, Spi = 7 }, -- Scroll of Spirit II
+  [4424] = { spell = 8114, Spi = 11 }, -- Scroll of Spirit III
+  [10306] = { spell = 12177, Spi = 15 }, -- Scroll of Spirit IV
   [250344] = { spell = 1250974, Spi = 3 }, -- Elixir of Minor Spirit
   [250345] = { spell = 1250976, Spi = 6 }, -- Elixir of Lesser Spirit
   [250346] = { spell = 1250978, Spi = 10 }, -- Elixir of Spirit

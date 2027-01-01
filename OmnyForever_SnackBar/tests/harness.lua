@@ -6,7 +6,7 @@ function H.loadCore()
   local ns = {}
   assert(loadfile("../OmnyForever/Logic/Places.lua"))("OmnyForever", ns)
   assert(loadfile("../OmnyForever/Logic/Conditions.lua"))("OmnyForever", ns)
-  for _, f in ipairs({ "Core/Conditions.lua", "Core/Snacks.lua", "Core/Common.lua", "Core/Known.lua", "Core/Presets.lua", "Core/Buffs.lua", "Core/Overlap.lua", "Core/Weapons.lua", "Core/Bags.lua", "Core/Format.lua", "Core/Layout.lua", "Core/View.lua", "Core/Shopping.lua", "Core/Gains.lua", "Core/Mail.lua" }) do
+  for _, f in ipairs({ "Core/Conditions.lua", "Core/Snacks.lua", "Core/Common.lua", "Core/Known.lua", "Core/Presets.lua", "Core/Buffs.lua", "Core/Overlap.lua", "Core/Weapons.lua", "Core/Bags.lua", "Core/Format.lua", "Core/Layout.lua", "Core/View.lua", "Core/Shopping.lua", "Core/Gains.lua", "Core/Mail.lua", "Core/Reagents.lua" }) do
     local chunk = assert(loadfile(f))
     chunk("OmnyForever_SnackBar", ns)
   end

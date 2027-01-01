@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **SnackBar 0.5.0**: a **simpler window**, several **Bars** for each Setup, **reagents**, and up to 24 Snacks on a Bar.
+  - **Before going back to an older SnackBar**, keep a copy of its saved settings: older versions cut each Setup to its first 12 Snacks when they load.
+  - **The window** has three pages: Setups, Shopping and Settings. The Snacks are icons in one box per Bar. Drag them, add with the + square, right-click for a menu. **Undo** brings back what you removed. Explanations are in tooltips.
+  - **Up to four Bars per Setup**, each with a name, a place and a direction of its own. The Settings page holds what is the same for all; each Bar can have its own setting in its place, and the x beside it goes back. **Copy Bar to** in a Bar's right-click menu puts it in another Setup.
+  - **Up to 24 Snacks on each Bar**, 12 to a line. **After 12** says to which side the next line goes.
+  - **Reagent Bar** (off at first: **Show low Reagents** in the Settings): below the Bars of a Setup you pick which class reagents and ammunition show on screen once they are low, in combat too.
+  - **Auto-buy**: reagents and ammunition with the box ticked are bought up to their Want when you open a vendor who sells them. **Fill ammo bag** buys as much as the quiver or pouch still takes, **Always upgrade** goes over to stronger ammunition. What no vendor sells goes on the Auctionator list. If EllesmereUI would restock the same item, you are asked which addon buys it.
+  - **Shopping** shows Snacks and Reagents side by side on a wide window, with the same columns: Bags, Bank & alts, Want, Buy, and prices.
+  - **Twins count as one** (a switch, on at first): foods with the very same Well Fed share one icon, one count and one Want. A click eats the smallest stack first, and the cheapest is bought.
+  - **Cheaper food**: with that switch off, Shopping names a Twin that costs less at Auctionator's last scan under a food you are about to buy, and a click swaps it in.
+  - **Everything in my bags** looks and works like the other Setups. A click hides an item or shows it again.
+  - **Missing** at the mailbox lists what is not at hand for Fill mail.
+  - Every scroll is weighed against the stronger elixirs of its stat.
+
 - **SnackBar 0.4.1**: healing and mana potions, **healthstones** and the **Demonic and Dark Rune** count their cooldown down in numbers on the **Bar**.
   - The numbers are the game's own, as on your action bars, and follow the game's option **Show Numbers for Cooldowns** (Options > Action Bars): off there, off here; switching it needs no reload. SnackBar has no setting of its own for them.
   - Potions: those that give health or mana back at once, so the Healing, Mana and Rejuvenation Potions, the Draughts, the Combat potions and Forever's Discolored, Perishable and Restored ones. Every healthstone counts, also those of the Improved Healthstone talent. Healthstones and runes share a cooldown of their own, apart from the potions'.

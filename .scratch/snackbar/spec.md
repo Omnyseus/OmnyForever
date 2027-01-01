@@ -65,7 +65,7 @@ A new Omny Forever Module, **SnackBar**. I pick my **Snacks** from my bags in it
 
 ## Open questions for the in-game test
 
-- Is Well Fed really lost to a death on Forever (the user, 2026-12-26), against its spell's attribute? And do oils, stones and poisons stay on the weapon (as in Classic; the client data does not say)?
+- Well Fed is lost to a death on Forever, against its spell's attribute (the user, 2026-12-26, confirmed 2026-12-31). Do flasks stay, and do oils, stones and poisons stay on the weapon (as in Classic; the client data does not say)?
 
 - From the Inbox the SnackBar tab calls the game's `MailFrameTab_OnClick`, which taints `MailFrame.activeSubFrame`; the next time the mailbox opens the game reads it before `C_ChatInfo.PerformEmote("READ")`, a restricted function. Does BugSack then name SnackBar as blocked? If so: no switch of the page from the tab.
 - Does mail between characters of one account really stay within the faction on Forever?

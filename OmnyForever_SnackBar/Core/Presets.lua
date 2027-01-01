@@ -2,7 +2,7 @@
 -- in the tab (Presets) to start a new Setup. Optional: nothing is set up by
 -- default. Item IDs only, from the "best consumables" table of Icy Veins' WoW
 -- Forever consumables guide for the spec (read 2026-12-25). Those tables hold
--- more than a Setup does (Snacks.MAX), so a Raid list is trimmed by one rule.
+-- more than one line of the Bar does (12), so a Raid list is trimmed by one rule.
 -- Kept, in this order: flask, the main potion, the elixirs that stack (of
 -- "A or B" the first), Blasted Lands buff, weapon buff, food, chili, drink,
 -- rune, Sapper; ammo and poisons first. Left out: what is for one kind of

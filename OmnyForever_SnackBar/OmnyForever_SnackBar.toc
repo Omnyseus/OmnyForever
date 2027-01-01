@@ -4,7 +4,7 @@
 ## Title: Omny Forever |cff2ec4b6[SnackBar]|r
 ## Notes: Your consumables on one bar: how many are in your bags and how long their buffs last.
 ## Author: Omny
-## Version: 0.4.1
+## Version: 0.5.0
 ## Group: OmnyForever
 ## Category: Omny Forever
 ## IconTexture: Interface\AddOns\OmnyForever\Media\Icon
@@ -27,16 +27,27 @@ Core\View.lua
 Core\Shopping.lua
 Core\Gains.lua
 Core\Mail.lua
+Core\Reagents.lua
 Adapter\Game.lua
 Adapter\Auctionator.lua
 Adapter\Syndicator.lua
+Adapter\Alts.lua
 Adapter\Mailbox.lua
+Adapter\Vendor.lua
+Adapter\Ellesmere.lua
 UI\Style.lua
 UI\Bar.lua
+UI\Strip.lua
 UI\Replace.lua
 UI\Shop.lua
+UI\Reagents.lua
+UI\Clash.lua
+UI\Settings.lua
+UI\Missing.lua
 UI\MailMenu.lua
 UI\AuctionMenu.lua
 UI\Tab.lua
+UI\ReagentBar.lua
+UI\Popups.lua
 News.lua
 Main.lua

@@ -9,7 +9,7 @@ ns.Game = Game
 -- The events SnackBar listens to (Watch registers those the client knows).
 Game.EVENTS = { "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "UNIT_AURA", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_DISABLED",
   "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT",
-  "BAG_UPDATE_COOLDOWN" }
+  "BAG_UPDATE_COOLDOWN", "SPELLS_CHANGED", "MERCHANT_SHOW", "MERCHANT_CLOSED" }
 -- The events after which another Setup may hold: the Core's for the shared
 -- Conditions, and those of the equipment set worn.
 Game.WORLD_EVENTS = { "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_EQUIPMENT_CHANGED" }
@@ -111,6 +111,13 @@ function Game.InCombat()
   return ok and yes == true
 end
 
+-- The character's level, or nil when the client can't say.
+function Game.Level()
+  local ok, level = call({ "UnitLevel" }, "player")
+  level = ok and plain(level, "number") or nil
+  return level and level > 0 and level or nil
+end
+
 -- How many of the item are in the bags (not the bank); uses = count the
 -- charges left instead (an item with 5 uses counts 5).
 function Game.Count(itemID, uses)
@@ -118,11 +125,49 @@ function Game.Count(itemID, uses)
   return ok and plain(n, "number") or 0
 end
 
+-- Game.Count of the item, or nil when the client can't say (a secret value).
+function Game.CountIfKnown(itemID)
+  local ok, n = call({ "C_Item.GetItemCount", "GetItemCount" }, itemID, false, false)
+  return ok and plain(n, "number") or nil
+end
+
+-- Puts the item on (ammunition: into its slot). Only out of combat: in a fight
+-- the client blocks it (wow-data forever/FACTS.md).
+function Game.Equip(itemID) call({ "C_Item.EquipItemByName", "EquipItemByName" }, itemID) end
+
+-- What the ammo slot holds, for a character who wears a weapon that shoots
+-- (shoots(classID, subclassID)): { itemID (nil: empty), known (false: the
+-- client hides it), weapon = its item subclass }; nil without such a weapon.
+local AMMO_SLOT, RANGED_SLOT = 0, 18
+function Game.Ammo(shoots)
+  local ok, weapon = call({ "GetInventoryItemID" }, "player", RANGED_SLOT)
+  weapon = ok and plain(weapon, "number")
+  if not weapon then return nil end
+  local okInfo, _, _, _, _, _, classID, subclassID = call({ "C_Item.GetItemInfoInstant", "GetItemInfoInstant" }, weapon)
+  if not okInfo or not shoots(plain(classID, "number"), plain(subclassID, "number")) then return nil end
+  local okAmmo, id = call({ "GetInventoryItemID" }, "player", AMMO_SLOT)
+  local known = okAmmo and not Game.IsSecret(id)
+  id = known and plain(id, "number") or nil
+  return { itemID = id ~= 0 and id or nil, known = known, weapon = plain(subclassID, "number") }
+end
+
 -- How many of the item the character owns: in the bags and in the bank (as the
 -- client last saw it). Items, not charges.
 function Game.Owned(itemID)
   local ok, n = call({ "C_Item.GetItemCount", "GetItemCount" }, itemID, true, false)
   return ok and plain(n, "number") or 0
+end
+
+-- Game.Owned of the item, or nil when the client can't say (a secret value).
+function Game.OwnedIfKnown(itemID)
+  local ok, n = call({ "C_Item.GetItemCount", "GetItemCount" }, itemID, true, false)
+  return ok and plain(n, "number") or nil
+end
+
+-- "Alliance" or "Horde", or nil.
+function Game.Faction()
+  local ok, faction = call({ "UnitFactionGroup" }, "player")
+  return ok and plain(faction, "string") or nil
 end
 
 -- The item's cooldown as the bags show it (the global cooldown after any
@@ -144,7 +189,7 @@ function Game.CooldownNumbers()
 end
 
 -- The item as SnackBar needs it: { itemID, name, icon, quality, spellID,
--- spellName, food, bindType } (name nil while the client has not loaded the item; it is then
+-- spellName, food, bindType, minLevel } (name nil while the client has not loaded the item; it is then
 -- asked to, and GET_ITEM_INFO_RECEIVED / ITEM_DATA_LOAD_RESULT follow).
 function Game.Item(itemID)
   local item = { itemID = itemID, food = Game.IsFood(itemID) }
@@ -152,6 +197,7 @@ function Game.Item(itemID)
   if r[1] then
     item.name, item.quality, item.icon = plain(r[2], "string"), plain(r[4], "number"), r[11]
     item.bindType = plain(r[15], "number")
+    item.minLevel = plain(r[6], "number")
   end
   if not item.icon then
     local ok, icon = call({ "C_Item.GetItemIconByID", "GetItemIcon" }, itemID)
@@ -294,9 +340,22 @@ function Game.ClearCursor() call({ "ClearCursor" }) end
 -- Whether spellID is one of the player's own spells (a class Buff such as
 -- Lightning Shield: never a consumable's Buff).
 function Game.IsPlayerSpell(spellID)
-  if not spellID then return false end
+  return Game.KnowsSpell(spellID) == true
+end
+
+-- The same, but nil when the client does not tell.
+function Game.KnowsSpell(spellID)
+  if not spellID then return nil end
   local ok, known = call({ "IsPlayerSpell", "C_SpellBook.IsSpellKnown" }, spellID)
-  return ok and known == true
+  if not ok then return nil end
+  return plain(known, "boolean")
+end
+
+-- The level a spell is learned at, or nil.
+function Game.SpellLevel(spellID)
+  local ok, level = call({ "C_Spell.GetSpellLevelLearned" }, spellID)
+  level = ok and plain(level, "number")
+  return level and level > 0 and level or nil
 end
 
 -- One aura as the Tracker reads it, or nil and "secret" when any value it
@@ -507,6 +566,12 @@ function Game.IsActionPhase(down)
   local ok, keyDown = call({ "C_CVar.GetCVarBool", "GetCVarBool" }, "ActionButtonUseKeyDown")
   keyDown = ok and plain(keyDown, "boolean") or false
   return (down == true) == keyDown
+end
+
+-- Is the left mouse button held? Unreadable: no.
+function Game.LeftButtonDown()
+  local ok, down = call({ "IsMouseButtonDown" }, "LeftButton")
+  return ok and plain(down, "boolean") == true
 end
 
 -- Runs fn after seconds (C_Timer), or never on a client without it.
