@@ -3,6 +3,9 @@
 local _, ns = ...
 
 OmnyForever.RegisterNews("OmnyForever", OmnyForever.ICON, {
+  { "0.6.1",
+    { "Locked in combat", "This window turns grey and its pages take no clicks while you fight. You can still close and move it." },
+  },
   { "0.6.0",
     { "The same Conditions", "BetaCarrot and SnackBar now use the same Conditions and editor, with a new one: Primary or "
       .. "Secondary talents." },

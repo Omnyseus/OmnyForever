@@ -1,5 +1,12 @@
 # Omny Forever
 
+## Unreleased
+
+- **Core 0.6.1**: the **Hub is locked in combat**, so nothing in it can be changed by accident during a fight.
+  - From the start of combat to its end it is slightly faded and grey, its icons too, with **Locked in combat** in red in the middle. The pages of every Module take no clicks and do not scroll; typing, a drag or an open picker ends when the fight starts.
+  - The x (in its normal colour), Escape and `/omny` still close and open it, and the sidebar and moving it still work.
+  - Windows outside the Hub (the SnackBar, NeedyGreedy's Board, GoldDigger's Session window, the Arcade games) and slash commands are not affected.
+
 ## v0.9.0-beta27
 
 - **Now on Retail too** (12.1.7): this is the first release for WoW Forever and Retail together, one file for both. On Retail you get the Hub and **Arcade** (experimental), nothing else shows up in the AddOn list. Arcade was played there between two players of different realms and factions in one group, before the new table of Crazy Murlocs; that table and rounds with many players are untested on Retail. More under v0.9.0-beta25-forever below.

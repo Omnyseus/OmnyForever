@@ -2,7 +2,7 @@
 ## Title: Omny Forever |cff8cd3f5[Core]|r
 ## Notes: Home of the Omny Forever AddOns: the Hub (/omny), the Minimap Button and the shared look of its Modules.
 ## Author: Omny
-## Version: 0.6.0
+## Version: 0.6.1
 ## X-Curse-Project-ID: 1860092
 ## X-License: MIT
 ## X-Website: https://github.com/Omnyseus/OmnyForever

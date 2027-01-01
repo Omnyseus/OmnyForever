@@ -29,6 +29,16 @@ assert(#original == #Core.GetAnchors(), "resizing registered extra anchors")
 assert(not Core.IsEditing(), "resizing opened the layout editor")
 io.write("  ok   ", module.key, " survived resizing across the compact breakpoint\n")
 
+-- The Core locks the Hub in combat over any page: the page goes and comes back once.
+local before = InCombatLockdown
+InCombatLockdown = function() return true end
+Core.OpenHub(module.key)
+Core.OpenHub(module.key)
+assert(hub:IsShown() and not hub.title.edit:IsShown(), module.key .. "'s page is not locked in combat")
+InCombatLockdown = before or function() return false end
+Core.OpenHub(module.key)
+io.write("  ok   ", module.key, "'s page locks in combat and opens again\n")
+
 -- What's New: a click on a link swallows an error of its target, so call each one here.
 local news = Core.News(module.key)
 if news then

@@ -160,7 +160,7 @@ _G.CreateFrame = function(kind, name, parent)
 end
 _G.UISpecialFrames, _G.tinsert = {}, table.insert
 -- The font templates this client has (FontStyles.xml).
-for _, font in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontHighlight",
+for _, font in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontNormalHuge", "GameFontHighlight",
   "GameFontHighlightSmall", "GameFontHighlightLarge", "GameFontHighlightHuge", "GameFontDisableSmall" }) do
   _G[font] = {}
 end

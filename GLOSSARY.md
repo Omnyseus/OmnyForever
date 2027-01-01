@@ -39,6 +39,7 @@ _Avoid_: Condition type, criterion; for Talents: spec, talent group, dual spec
 
 **Hub**:
 The Omny Forever window: the **Overview** plus one **Module Tab** per **Loaded Module**.
+In combat it is **Locked**: greyed, its pages readable but not usable; moving and closing it and the sidebar stay in use.
 _Avoid_: Settings window, options, config
 
 **Overview**:

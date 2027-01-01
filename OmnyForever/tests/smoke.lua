@@ -30,10 +30,15 @@ local function widget()
       return function(self, _, layer)
         local t = widget()
         t.parent, t.layer = self, layer
+        self.regions = rawget(self, "regions") or {}
+        table.insert(self.regions, t)
         if frames then frames[#frames + 1] = t end
         return t
       end
     end
+    if k == "GetRegions" then return function(self) return unpack(rawget(self, "regions") or {}) end end
+    if k == "SetDesaturated" then return function(self, on) self.grey = on and true or false end end
+    if k == "IsDesaturated" then return function(self) return rawget(self, "grey") or false end end
     if k == "SetVertexColor" then return function(self, r, g, b, a) self.color = { r, g, b, a } end end
     if k == "SetSize" then return function(self, w, h) self.w, self.h = w, h end end
     if k == "GetWidth" then return function(self) return self.w end end
@@ -53,7 +58,16 @@ local function resetClient()
   _G.CreateFrame = function(_, name, parent)
     local f = widget()
     f.parent = parent
-    f.RegisterEvent = function(self, e) events[e] = self end
+    f.listens = {}
+    f.RegisterEvent = function(self, e) events[e] = self; self.listens[e] = true end
+    f.children = {}
+    f.GetChildren = function(self) return unpack(self.children) end
+    if parent and rawget(parent, "children") then table.insert(parent.children, f) end
+    f.SetFrameStrata = function(self, s) self.strata = s end
+    f.GetFrameStrata = function(self) return rawget(self, "strata") or parent and parent:GetFrameStrata() end
+    f.SetFrameLevel = function(self, n) self.level = n end
+    f.GetFrameLevel = function(self) return rawget(self, "level") or parent and (parent:GetFrameLevel() or 0) + 1 or 0 end
+    f.SetAlpha = function(self, a) self.alpha = a end
     f.UnregisterAllEvents = function(self) for e, owner in pairs(events) do if owner == self then events[e] = nil end end end
     frames[#frames + 1] = f
     if name then _G[name] = f end
@@ -552,6 +566,71 @@ OmnyForever.OpenHub()
 check(OmnyForeverHub.w == 1150 and OmnyForeverHub.h == 760, "drag resize persists across opens")
 grip.scripts.OnMouseDown(grip, "RightButton")
 check(OmnyForeverHub.w == 1016 and OmnyForeverHub.h == 560, "right click restores the default size")
+
+-- Combat lock -------------------------------------------------------------------
+
+local function fight(on, silent)
+  inCombat = on
+  if silent then return end
+  local event = on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED"
+  for _, f in ipairs(frames) do
+    if rawget(f, "listens") and f.listens[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event) end
+  end
+end
+local hubPage = OmnyForever.OpenHub("Overview")
+local veil
+for _, f in ipairs(frames) do if rawget(f, "shield") then veil = f end end
+local hidden, unfocused, focused = 0, false, true
+local popup = CreateFrame("Frame", nil, hubPage)
+popup:SetFrameStrata("DIALOG")
+local typing = CreateFrame("EditBox", nil, hubPage)
+typing:SetFrameLevel(77)
+typing.HasFocus = function() return focused end
+typing.ClearFocus = function() focused, unfocused = false, true end
+local plain, dull, spent = hubPage:CreateTexture(), typing:CreateTexture(), hubPage:CreateTexture()
+dull:SetDesaturated(true)
+local stillX = OmnyForeverHub.title.close.x
+hubPage.Hide = function(self) hidden = hidden + 1; self.shown = false end
+check(not veil.shown and OmnyForeverHub.title.edit.shown, "out of combat the Hub is not locked")
+grip.scripts.OnMouseDown(grip, "LeftButton")
+fight(true)
+check(OmnyForeverHub.shown and veil.shown and OmnyForeverHub.alpha < 1, "combat greys the open Hub and keeps it open")
+check(veil.shield:GetFrameLevel() > 77 and not popup.shown and unfocused and hidden == 1 and hubPage.shown,
+  "the shield lies over the page; typing and popups there end")
+check(not OmnyForeverHub.title.edit.shown, "no Edit layout while locked")
+check(plain.grey and dull.grey and not stillX:IsDesaturated(), "the pictures are grey, too, but not the x")
+spent:SetDesaturated(true)
+dull:SetDesaturated(true)
+plain:SetDesaturated(false)
+check(plain.grey, "a Module that colours one meanwhile does not bring it back early")
+check(OmnyForeverHub.title.close:GetFrameLevel() > veil:GetFrameLevel(), "the x stands above the grey")
+check(veil.sign.text.text == "Locked in combat" and veil.sign.parent == veil.shield, "the page says why")
+check(veil.sign.points[1][1] == "CENTER" and veil.sign.points[1][2] == OmnyForeverHub, "in the middle of the window")
+OmnyForeverHub.scripts.OnSizeChanged(OmnyForeverHub, 1300, 900)
+check(OmnyForeverHub.w == 1016, "a resize under way ends with the start of combat")
+local level = veil:GetFrameLevel()
+OmnyForever.OpenHub("Overview")
+check(veil:GetFrameLevel() == level, "opening it again does not lift the veil higher")
+OmnyForever.ToggleHub()
+check(not OmnyForeverHub.shown, "a locked Hub closes")
+OmnyForever.ToggleHub()
+check(OmnyForeverHub.shown and veil.shown, "and opens locked")
+fight(false)
+check(not veil.shown and OmnyForeverHub.alpha == 1 and OmnyForeverHub.title.edit.shown, "the end of combat unlocks it")
+check(not plain.grey and dull.grey and spent.grey, "each picture is as before, or as its Module set it meanwhile")
+fight(true)
+veil.scripts.OnUpdate(veil, 1)
+check(veil.shown, "it stays locked while combat lasts")
+fight(false, true)
+veil.scripts.OnUpdate(veil, 1)
+check(not veil.shown, "a missed end of combat unlocks it too")
+OmnyForever.ToggleHub()
+fight(true)
+OmnyForeverHub:Show()
+check(veil.shown and veil.shield:GetFrameLevel() > 77, "combat while it is closed locks it, too")
+fight(false)
+hubPage.Hide = nil
+OmnyForever.OpenHub("Overview")
 
 -- What's New ------------------------------------------------------------------
 
